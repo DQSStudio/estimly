@@ -1,4 +1,4 @@
-const CACHE_NAME = 'desearq-preventivatore-v6';
+const CACHE_NAME = 'desearq-preventivatore-v7';
 
 const ASSETS = [
   './',

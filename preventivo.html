@@ -150,6 +150,9 @@
   .cert-wrap .pd-meta{ flex:0 0 auto; }
   .cert-wrap{ text-rendering:geometricPrecision; -webkit-font-smoothing:antialiased; }
   .signed-download-btn{ display:inline-block; margin-top:10px; font-size:11.5px; font-weight:600; color:var(--accent); text-decoration:none; cursor:pointer; background:none; border:none; padding:0; font-family:inherit; }
+  .allegati-list { margin: 6px 0 4px; }
+  .allegato-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; border:1px solid #E5E5EA; border-radius:8px; margin-bottom:6px; background:#fff; }
+  .allegato-nome { font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 </style>
 </head>
 <body>
@@ -501,6 +504,50 @@
     }));
   }
 
+  // Allegati PDF caricati dallo studio: il cliente li apre dal link (il file passa dal server
+  // con il token del preventivo, nessun PDF arriva per email).
+  function buildAllegatiHtml(quote){
+    const list = Array.isArray(quote.allegatiPdf) ? quote.allegatiPdf : [];
+    if(!list.length) return '';
+    return `
+      <div class="section-label" style="margin-top:18px;">Allegati al preventivo</div>
+      <div class="allegati-list">
+        ${list.map(a => `
+          <div class="allegato-row">
+            <span class="allegato-nome">📄 ${esc(a.nome)}</span>
+            <button type="button" class="link-btn" data-att-id="${esc(a.id)}">Apri PDF</button>
+          </div>`).join('')}
+      </div>
+      <div class="hint-row">Leggi gli allegati prima di firmare: la firma li comprende.</div>`;
+  }
+
+  async function openAllegato(attId, btn){
+    // La finestra si apre subito (sul gesto dell'utente, così i browser non la bloccano) e poi
+    // viene riempita col PDF appena arriva dal server.
+    const win = window.open('', '_blank');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Apro…';
+    try{
+      const res = await fetch('/.netlify/functions/public-quote', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ mode:'get-attachment', token, attId })
+      });
+      if(!res.ok) throw new Error('not_ok');
+      const blob = new Blob([await res.arrayBuffer()], { type:'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      if(win) win.location.href = url; else window.location.href = url;
+    }catch(err){
+      if(win) win.close();
+      alert('Non è stato possibile aprire l\'allegato. Riprova tra poco.');
+    }finally{
+      btn.disabled = false; btn.textContent = label;
+    }
+  }
+  app.addEventListener('click', (ev)=>{
+    const b = ev.target.closest && ev.target.closest('[data-att-id]');
+    if(b) openAllegato(b.getAttribute('data-att-id'), b);
+  });
+
   function render(studio, quote){
     currentStudio = studio;
     applyAccent(studio.colorPrimary);
@@ -510,6 +557,7 @@
       <div class="card">
         <div class="card-body" id="quoteDocBody">
           ${buildQuoteDocumentHtml(studio, quote)}
+          ${buildAllegatiHtml(quote)}
           <div id="signArea"></div>
           <div id="paymentsArea"></div>
         </div>
@@ -860,14 +908,18 @@
       return;
     }
 
-    // Con un contratto allegato servono due firme, una dopo l'altra: prima il preventivo, poi il contratto.
+    // Firma unica: una sola firma vale per preventivo, lettera di incarico e allegati. Solo i
+    // preventivi già firmati prima di questa modifica (firma del preventivo già presente, contratto
+    // no) chiedono ancora la firma del contratto a parte.
     const scope = quoteSigned ? 'contratto' : 'preventivo';
     const titolo = !hasContract ? 'Firma per accettazione'
-      : (scope === 'preventivo' ? 'Firma 1 di 2 — accettazione del preventivo' : 'Firma 2 di 2 — accettazione del contratto');
+      : (scope === 'preventivo' ? 'Firma unica — preventivo e lettera di incarico' : 'Firma — accettazione del contratto allegato');
     const accetto = scope === 'contratto'
       ? 'Ho letto e accetto il contratto allegato.'
-      : 'Ho letto e accetto le condizioni del preventivo e i termini di pagamento indicati.';
-    const btnLabel = !hasContract ? 'Conferma e firma' : (scope === 'preventivo' ? 'Conferma e firma il preventivo' : 'Conferma e firma il contratto');
+      : (hasContract
+        ? 'Ho letto e accetto il preventivo, la lettera di incarico e gli allegati, e i termini di pagamento indicati.'
+        : 'Ho letto e accetto le condizioni del preventivo e i termini di pagamento indicati.');
+    const btnLabel = !hasContract ? 'Conferma e firma' : (scope === 'preventivo' ? 'Conferma e firma' : 'Conferma e firma il contratto');
 
     area.innerHTML = `
       ${quoteSigned ? badge(quote.firma, 'Preventivo firmato da') : ''}
@@ -1006,8 +1058,9 @@
           return;
         }
         const nuovaFirma = { firmato:true, firmatarioNome, firmatoAt:data.firmatoAt, metodo, firmaImage, ip:data.ip, hashDocumento:data.hashDocumento };
-        if(scope === 'contratto') quote.firmaContratto = nuovaFirma; else quote.firma = nuovaFirma;
         const hasContract = !!(quote.contratto && Array.isArray(quote.contratto.sections) && quote.contratto.sections.length);
+        if(scope === 'contratto') quote.firmaContratto = nuovaFirma;
+        else { quote.firma = nuovaFirma; if(hasContract) quote.firmaContratto = nuovaFirma; }
         const complete = !!(quote.firma && quote.firma.firmato) && (!hasContract || !!(quote.firmaContratto && quote.firmaContratto.firmato));
         renderSignArea(quote);
         renderPaymentsArea(quote);
