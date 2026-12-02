@@ -2326,6 +2326,14 @@ body.estimly2-theme #aiGenerateBtn{ border-radius:12px; font-family:var(--e2-fon
             <button type="button" id="editorPaymentsBtn" class="btn-cancel" style="padding:8px 16px; font-size:12.5px;">💳 Piano di pagamento online (acconto / saldo)</button>
             <div id="editorPaymentsHint" style="font-size:11px; color:var(--ink-soft); margin-top:4px;">Se lo imposti, compare nell'email e il cliente può pagare con carta dopo la firma. Salva il preventivo e collega Stripe da qui.</div>
           </div>
+          <div id="quoteAttachBox" style="margin-bottom:10px;">
+            <div class="field-section-label" style="margin-top:4px;">Allegati PDF</div>
+            <div style="font-size:11px; color:var(--ink-soft); margin-bottom:6px;">Facoltativi, solo per questa email: non vengono salvati nel preventivo. Massimo 5 file e 4 MB in tutto. Con il preventivo parte anche la lettera di incarico, se c'è un contratto.</div>
+            <input type="file" id="quoteAttachInput" accept="application/pdf,.pdf" multiple style="display:none;">
+            <button type="button" id="quoteAttachAddBtn" class="btn-cancel" style="padding:6px 12px; font-size:12px;">+ Aggiungi PDF</button>
+            <div id="quoteAttachList" style="margin-top:6px; font-size:12px;"></div>
+            <div id="quoteAttachTotal" style="font-size:11px; color:var(--ink-soft); margin-top:2px;"></div>
+          </div>
           <button type="button" id="sendQuoteEmailBtn" class="btn-save" style="padding:8px 16px; font-size:12.5px; margin-bottom:8px;">📧 Invia preventivo via email</button>
           <div>
             <button type="button" id="activateFollowupBtn" class="btn-cancel" style="padding:7px 14px; font-size:12px;">Ho già inviato il preventivo altrove: attiva solo il follow-up</button>
@@ -5595,6 +5603,70 @@ document.getElementById('editorPaymentsBtn').addEventListener('click', async ()=
   finally{ btn.disabled = false; btn.textContent = label; }
 });
 
+// Allegati PDF scelti dallo studio per l'email di invio: solo in memoria, vanno via con questo invio.
+const QUOTE_ATTACH_MAX_FILES = 5;
+const QUOTE_ATTACH_MAX_BYTES = 4 * 1024 * 1024;
+let quoteExtraAttachments = []; // [{ filename, contentBase64, size }]
+
+function quoteAttachFormatSize(bytes){
+  return bytes < 1024*1024 ? Math.round(bytes/1024) + ' KB' : (bytes/1024/1024).toFixed(1) + ' MB';
+}
+function quoteAttachRawSize(a){
+  return Math.floor(String(a.contentBase64||'').length * 3 / 4);
+}
+function renderQuoteAttachments(){
+  const list = document.getElementById('quoteAttachList');
+  const totalEl = document.getElementById('quoteAttachTotal');
+  if(!list || !totalEl) return;
+  list.innerHTML = quoteExtraAttachments.map((a, i) =>
+    `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 0; border-bottom:1px solid var(--line, #eee);">
+       <span>📄 ${esc(a.filename)} <span style="color:var(--ink-soft);">(${quoteAttachFormatSize(a.size)})</span></span>
+       <button type="button" class="btn-cancel" data-quote-attach-remove="${i}" style="padding:2px 8px; font-size:11px;">Rimuovi</button>
+     </div>`).join('');
+  const tot = quoteExtraAttachments.reduce((t, a) => t + a.size, 0);
+  totalEl.textContent = quoteExtraAttachments.length
+    ? `${quoteExtraAttachments.length} di ${QUOTE_ATTACH_MAX_FILES} file · ${quoteAttachFormatSize(tot)} di 4 MB`
+    : '';
+}
+document.getElementById('quoteAttachAddBtn').addEventListener('click', ()=>{
+  document.getElementById('quoteAttachInput').click();
+});
+document.getElementById('quoteAttachInput').addEventListener('change', async (ev)=>{
+  const input = ev.target;
+  const files = Array.from(input.files || []);
+  input.value = '';
+  for(const file of files){
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if(!isPdf){ alert(`"${file.name}" non è un PDF: si possono allegare solo file PDF.`); continue; }
+    if(quoteExtraAttachments.length >= QUOTE_ATTACH_MAX_FILES){ alert(`Puoi allegare al massimo ${QUOTE_ATTACH_MAX_FILES} PDF.`); break; }
+    const tot = quoteExtraAttachments.reduce((t, a) => t + a.size, 0);
+    if(tot + file.size > QUOTE_ATTACH_MAX_BYTES){
+      alert(`"${file.name}" porterebbe il totale oltre 4 MB. Riduci o comprimi i PDF e riprova.`);
+      continue;
+    }
+    try{
+      const dataUrl = await new Promise((resolve, reject)=>{
+        const reader = new FileReader();
+        reader.onload = ()=> resolve(String(reader.result || ''));
+        reader.onerror = ()=> reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const contentBase64 = dataUrl.split(',')[1] || '';
+      if(!contentBase64){ alert(`Non sono riuscito a leggere "${file.name}".`); continue; }
+      quoteExtraAttachments.push({ filename: file.name, contentBase64, size: file.size });
+    }catch(err){
+      alert(`Non sono riuscito a leggere "${file.name}".`);
+    }
+  }
+  renderQuoteAttachments();
+});
+document.getElementById('quoteAttachList').addEventListener('click', (ev)=>{
+  const btnEl = ev.target.closest('[data-quote-attach-remove]');
+  if(!btnEl) return;
+  quoteExtraAttachments.splice(Number(btnEl.getAttribute('data-quote-attach-remove')), 1);
+  renderQuoteAttachments();
+});
+
 document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=>{
   const numero = document.getElementById('fNumero').value.trim();
   const cliente = document.getElementById('fCliente').value.trim();
@@ -5683,6 +5755,18 @@ document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=
     }
     btn.textContent = 'Invio in corso...';
   }
+  // Tutti gli allegati dell'invio: lettera di incarico (se c'è) + PDF scelti dallo studio.
+  // Il server accetta al massimo 5 file e 4 MB di PDF in tutto: controllo qui per dare subito un messaggio chiaro.
+  const sendAttachments = [
+    ...(contractAttachment ? [contractAttachment] : []),
+    ...quoteExtraAttachments.map(a => ({ filename: a.filename, contentBase64: a.contentBase64 }))
+  ];
+  const sendBytes = sendAttachments.reduce((t, a) => t + Math.floor(a.contentBase64.length * 3 / 4), 0);
+  if(sendAttachments.length > QUOTE_ATTACH_MAX_FILES || sendBytes > QUOTE_ATTACH_MAX_BYTES){
+    alert(`Gli allegati superano il limite (massimo ${QUOTE_ATTACH_MAX_FILES} PDF e 4 MB in tutto, lettera di incarico inclusa). Rimuovi o comprimi qualche PDF e riprova. L'email non è stata inviata.`);
+    btn.disabled = false; btn.textContent = originalLabel;
+    return;
+  }
   try{
     const res = await fetch('/.netlify/functions/followups', {
       method:'POST',
@@ -5690,16 +5774,21 @@ document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=
       body: JSON.stringify({
         key, action:'send',
         followup: { quoteRef:numero, numero, clienteNome:cliente, clienteEmail, oggetto:progetto, totale, subject, html, sequenceDays: getFollowupSequenceDays(), leadId: quoteLeadId() },
-        ...(contractAttachment ? { attachment: contractAttachment } : {})
+        attachments: sendAttachments
       })
     });
     const data = await res.json();
     if(data && data.ok){
       advanceLeadAfterQuote();
       await loadFollowupsCloud();
-      alert(`Preventivo inviato a ${clienteEmail}.`);
+      const nAll = sendAttachments.length;
+      alert(`Preventivo inviato a ${clienteEmail}.` + (nAll ? `\nAllegati: ${nAll} PDF${contractAttachment ? ' (lettera di incarico inclusa)' : ''}.` : ''));
+      quoteExtraAttachments = [];
+      renderQuoteAttachments();
     } else if(data && data.error === 'email_not_configured'){
       alert('Prima collega un account Resend in Impostazioni Studio → Follow-up automatico.');
+    } else if(data && data.error === 'attachments_invalid'){
+      alert(`Email non inviata: ${data.reason || 'allegati non validi'}. Puoi ridurre o comprimere i PDF e riprovare.`);
     } else {
       const detail = (data && data.detail) ? `\n\nDettaglio: ${data.detail}` : '';
       alert('Impossibile inviare l\'email. Riprova tra poco.' + detail);
@@ -5771,7 +5860,7 @@ function renderFollowupsPanel(){
     const primaApertura = f.events.find(e=>e.type==='aperto');
     const firmato = f.events.find(e=>e.type==='firmato');
     const agendaBits = [];
-    if(inviato) agendaBits.push(`📧 Inviato il ${formatEventDate(inviato.at)}`);
+    if(inviato) agendaBits.push(`📧 Inviato il ${formatEventDate(inviato.at)}${inviato.allegati ? ` · allegati: ${inviato.allegati}` : ''}`);
     if(primaApertura) agendaBits.push(`👁 Letto il ${formatEventDate(primaApertura.at)}`);
     // Una volta firmato il cliente ha ovviamente anche letto ed è andato oltre: non ha più senso
     // mostrare "Non ancora letto" (dipende solo dal pixel di tracking email, che può non scattare).
