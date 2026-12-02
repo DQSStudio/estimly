@@ -1911,7 +1911,7 @@ body.estimly2-theme #aiGenerateBtn{ border-radius:12px; font-family:var(--e2-fon
         <div class="e2d-pipe" id="e2dPipeline"></div>
 
         <div style="display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px;">
-          <h2 class="e2d-h2">Richieste recenti</h2>
+          <h2 class="e2d-h2">Nuove richieste</h2>
           <button type="button" class="e2d-more" data-e2d-go="richieste">Tutte le richieste →</button>
         </div>
         <div class="e2d-panel" id="e2dRequests"></div>
@@ -2406,7 +2406,7 @@ body.estimly2-theme #aiGenerateBtn{ border-radius:12px; font-family:var(--e2-fon
   <div class="contract-manager" id="contractManagerBox" style="max-width:1000px;">
     <div class="field-section-label" style="margin-top:0;">Contratti</div>
     <p class="e2-ct-lead">Scrivi i tuoi modelli di contratto, divisi in sezioni. Alla stampa useranno la stessa intestazione e logo del preventivo.</p>
-    <div class="e2-ph-box"><div class="e2-ph-title">Segnaposto <span>clicca per inserirli nel testo su cui stai scrivendo</span></div><div class="e2-ph-row"><button type="button" class="e2-ph" data-ph="{cliente}">{cliente}</button><button type="button" class="e2-ph" data-ph="{indirizzo_cliente}">{indirizzo_cliente}</button><button type="button" class="e2-ph" data-ph="{cf_piva_cliente}">{cf_piva_cliente}</button><button type="button" class="e2-ph" data-ph="{numero_preventivo}">{numero_preventivo}</button><button type="button" class="e2-ph" data-ph="{data}">{data}</button><button type="button" class="e2-ph" data-ph="{oggetto}">{oggetto}</button><button type="button" class="e2-ph" data-ph="{totale}">{totale}</button><button type="button" class="e2-ph" data-ph="{validita}">{validita}</button><button type="button" class="e2-ph" data-ph="{studio_nome}">{studio_nome}</button><button type="button" class="e2-ph" data-ph="{studio_indirizzo}">{studio_indirizzo}</button><button type="button" class="e2-ph" data-ph="{studio_piva}">{studio_piva}</button></div></div>
+    <div class="e2-ph-box"><div class="e2-ph-title">Segnaposto <span>clicca per inserirli nel testo su cui stai scrivendo</span></div><div class="e2-ph-row"><button type="button" class="e2-ph" data-ph="{cliente}">{cliente}</button><button type="button" class="e2-ph" data-ph="{indirizzo_cliente}">{indirizzo_cliente}</button><button type="button" class="e2-ph" data-ph="{cf_piva_cliente}">{cf_piva_cliente}</button><button type="button" class="e2-ph" data-ph="{indirizzo_intervento}">{indirizzo_intervento}</button><button type="button" class="e2-ph" data-ph="{numero_preventivo}">{numero_preventivo}</button><button type="button" class="e2-ph" data-ph="{data}">{data}</button><button type="button" class="e2-ph" data-ph="{oggetto}">{oggetto}</button><button type="button" class="e2-ph" data-ph="{totale}">{totale}</button><button type="button" class="e2-ph" data-ph="{validita}">{validita}</button><button type="button" class="e2-ph" data-ph="{studio_nome}">{studio_nome}</button><button type="button" class="e2-ph" data-ph="{studio_indirizzo}">{studio_indirizzo}</button><button type="button" class="e2-ph" data-ph="{studio_piva}">{studio_piva}</button></div></div>
     <div id="contractTemplatesList"></div>
     <button type="button" id="addContractTemplateBtn" class="new-item-btn" style="margin-top:6px;">+ Nuovo modello di contratto</button>
   </div>
@@ -3770,7 +3770,7 @@ function savedQuoteCompactRowHtml(q){
         <div class="e2sv-meta">${dataLabel}</div>
         ${savedQuoteSendStatusHtml(q)}
       </div>
-      <div class="e2sv-right"><span class="e2sv-amount">€ ${fmt(totale)}</span><button data-open-scheda="${q.id}" class="e2sv-open" aria-label="Apri">›</button></div>
+      <div class="e2sv-right"><button type="button" data-pdf-quote="${q.id}" class="e2sv-open" style="width:auto; padding:3px 10px; font-size:11.5px; font-weight:600; color:var(--ink-soft); border:1px solid var(--border); border-radius:999px; background:#fff;" title="Scarica il preventivo in PDF" aria-label="Scarica PDF">PDF</button><span class="e2sv-amount">€ ${fmt(totale)}</span><button data-open-scheda="${q.id}" class="e2sv-open" aria-label="Apri">›</button></div>
     </div>`;
 }
 
@@ -3879,6 +3879,7 @@ function renderQuoteScheda(){
 
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 6px;">
       ${btn('data-edit-quote', '✏️ Modifica', 'background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700;')}
+      ${btn('data-pdf-quote', '⬇️ Scarica PDF')}
       ${live ? btn('data-client-link', 'Link cliente') : ''}
       ${live ? btn('data-payments', '💳 Pagamenti') : ''}
       ${live && firmato ? btn('data-download-signed', 'Documento firmato') : ''}
@@ -4019,6 +4020,7 @@ function savedQuoteRowHtml(q){
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) ? (q.concluso
           ? '<span style="font-size:10.5px; font-weight:700; color:#0F8A5F; background:#E7F6EF; padding:6px 10px; border-radius:6px;">✓ Concluso</span>'
           : `<button data-close-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Registra ore/durata reali e confronta con la stima">Concludi progetto</button>`) : ''}
+        <button data-pdf-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Scarica il preventivo in PDF senza aprirlo in modifica">Scarica PDF</button>
         <button data-open-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;">Apri</button>
         <button data-delete-quote="${q.id}" class="btn-cancel" style="padding:6px 10px; color:var(--danger);">Elimina</button>
       </div>
@@ -4121,6 +4123,8 @@ function handleSavedQuotesListClick(e){
   const validoId = e.target.getAttribute('data-toggle-valido');
   const schedaEl = e.target.closest ? e.target.closest('[data-open-scheda]') : null;
   const schedaId = schedaEl ? schedaEl.getAttribute('data-open-scheda') : null;
+  const pdfBtn = e.target.closest ? e.target.closest('[data-pdf-quote]') : null;
+  if(pdfBtn){ e.stopPropagation(); downloadQuotePdfById(pdfBtn.getAttribute('data-pdf-quote'), pdfBtn); return; }
   const editId = e.target.getAttribute('data-edit-quote');
   const esitoBtn = e.target.closest ? e.target.closest('[data-set-esito]') : null;
   const live = FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled;
@@ -4269,7 +4273,8 @@ async function saveCurrentQuote(){
   alert('Preventivo salvato nell\'elenco.');
 }
 
-function loadQuoteById(id){
+function loadQuoteById(id, opts){
+  opts = opts || {};
   const q = savedQuotes.find(x=>x.id===id);
   if(!q) return;
   pendingQuoteLeadId = null;
@@ -4307,10 +4312,52 @@ function loadQuoteById(id){
   renderCartiglio();
   renderFollowupSection();
   updateQuoteClientSummary();
+  if(opts.silent) return; // usato per generare il PDF di un preventivo salvato senza cambiare schermata
   scheduleSave();
   closeSavedQuotesModal();
   if(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) switchEstimly2Page('preventivo');
 }
+
+// Scarica il PDF di un preventivo salvato senza doverlo aprire in modifica: carica il preventivo
+// nell'editor "di nascosto", genera il PDF con lo stesso motore di "Scarica PDF" e poi rimette
+// l'editor com'era (bozza in corso, preventivo in modifica, lead collegato, caratteristiche).
+let quotePdfBusy = false;
+async function downloadQuotePdfById(id, btn){
+  if(quotePdfBusy) return;
+  const q = savedQuotes.find(x=>x.id===id);
+  if(!q) return;
+  quotePdfBusy = true;
+  const label = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = 'Preparo il PDF…'; }
+  const st = captureEditorState();
+  const snap = {
+    id: '__snap__',
+    cart: JSON.parse(JSON.stringify(st.cart || [])),
+    idCounter: st.idCounter,
+    client: Object.assign({}, st.client, {
+      caratteristiche: (typeof estimly3GetCaratteristiche === 'function') ? estimly3GetCaratteristiche() : null,
+      stima: (typeof estimly3State !== 'undefined' && estimly3State) ? estimly3State.stima : null
+    })
+  };
+  const prevEditing = editingQuoteId, prevLead = pendingQuoteLeadId;
+  try{
+    loadQuoteById(id, { silent:true });
+    const res = await generateStudioPdf();
+    showPdfReadyDialog(res);
+  }catch(err){
+    console.error('Errore generazione PDF del preventivo salvato', err);
+    alert('Non sono riuscito a creare il PDF. Riprova; se continua, apri il preventivo con "Modifica" e usa "Stampa / Salva PDF".');
+  }finally{
+    savedQuotes.push(snap);
+    try{ loadQuoteById('__snap__', { silent:true }); }catch(e){ console.error('Ripristino editor', e); }
+    savedQuotes = savedQuotes.filter(x=>x.id !== '__snap__');
+    editingQuoteId = prevEditing; pendingQuoteLeadId = prevLead;
+    updateEditingQuoteBar();
+    quotePdfBusy = false;
+    if(btn){ btn.disabled = false; btn.textContent = label; }
+  }
+}
+
 
 async function deleteQuoteById(id){
   if(!confirm('Eliminare questo preventivo salvato?')) return;
@@ -4861,9 +4908,15 @@ function scheduleStudioSave(){
 function getContractData(){
   const s = studioSettings;
   const cliente = document.getElementById('fCliente').value || '';
-  const indirizzoCliente = document.getElementById('fIndirizzo').value || '';
-  const cf = document.getElementById('fCF').value || '';
-  const piva = document.getElementById('fPiva').value || '';
+  // Se nel preventivo mancano dei dati cliente che nel frattempo sono stati aggiunti in rubrica,
+  // li prendiamo dalla scheda (cercata per nome): i campi compilati a mano nel preventivo restano
+  // sempre prioritari.
+  const _nome = cliente.trim().toLowerCase();
+  const rub = _nome ? ((typeof clients !== 'undefined' && clients) || []).find(x => ((x.cliente||'').trim().toLowerCase()) === _nome) : null;
+  const indirizzoCliente = document.getElementById('fIndirizzo').value || (rub && rub.indirizzo) || '';
+  const cf = document.getElementById('fCF').value || (rub && rub.cf) || '';
+  const piva = document.getElementById('fPiva').value || (rub && rub.piva) || '';
+  const indirizzoIntervento = document.getElementById('fIndirizzoIntervento').value || (rub && rub.indirizzoIntervento) || indirizzoCliente;
   const progetto = document.getElementById('fProgetto').value || '';
   const dataRaw = document.getElementById('fData').value;
   const dataFmt = dataRaw ? new Date(dataRaw+'T00:00:00').toLocaleDateString('it-IT') : '';
@@ -4881,7 +4934,7 @@ function getContractData(){
   const totale = baseIva + baseIva*regime.rate;
 
   return {
-    cliente, indirizzo_cliente: indirizzoCliente,
+    cliente, indirizzo_cliente: indirizzoCliente, indirizzo_intervento: indirizzoIntervento || '—',
     cf_piva_cliente: [cf, piva].filter(Boolean).join(' / ') || '—',
     numero_preventivo: numero, data: dataFmt, oggetto: progetto || '—',
     totale: '€ ' + fmt(totale), validita,
@@ -6928,7 +6981,7 @@ function renderDashboardV2(){
   const st = live.map(q=>({ q, s:e2dQuoteStage(q), fu: followupsList.some(f=>f.quoteRef===q.id && f.active) }));
   const atLeast = n => st.filter(x=>x.s>=n).map(x=>x.q);
   const steps = [
-    ['Richiesta', leadsList.length, 0],
+    ['Richiesta', leadsList.filter(l=>l.fase==='nuova').length, 0],
     ['Preventivo', live.length, val(live)],
     ['Inviato', atLeast(2).length, val(atLeast(2))],
     ['Aperto', atLeast(3).length, val(atLeast(3))],
@@ -6947,7 +7000,7 @@ function renderDashboardV2(){
 
   // Richieste recenti (con ricerca)
   const term = ((document.getElementById('e2dSearch')||{}).value||'').trim().toLowerCase();
-  let leads = leadsList.slice().sort((a,b)=>new Date(b.ricevutoAt)-new Date(a.ricevutoAt));
+  /* Solo richieste nuove e non classificate: quando passano a Contattato, Vinto, Perso… escono da questo elenco. */ let leads = leadsList.filter(l=>l.fase==='nuova').sort((a,b)=>new Date(b.ricevutoAt)-new Date(a.ricevutoAt));
   if(term) leads = leads.filter(l=>[leadDisplayName(l), l.email, l.tipoProgetto, l.fonte].join(' ').toLowerCase().includes(term));
   const tints = ['#F5E6E4','#F1EBDD','#E9E3D5','#EFE3E1','#F3E9E0'];
   document.getElementById('e2dRequests').innerHTML = leads.length ? leads.slice(0,5).map((l,i)=>{
@@ -6963,7 +7016,7 @@ function renderDashboardV2(){
         <div style="font-size:9px; font-weight:300; color:#8C8776; margin-top:6px;">${e2dDate(l.ricevutoAt)}</div></div>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8C8776" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M9 6l6 6-6 6"/></svg>
     </button>`;
-  }).join('') : '<div class="e2-activity-empty" style="padding:22px;">Nessuna richiesta trovata.</div>';
+  }).join('') : '<div class="e2-activity-empty" style="padding:22px;">Nessuna nuova richiesta da classificare.</div>';
 
   // Da seguire
   const fus = followupsList.filter(f=>f.active).sort((a,b)=>new Date(a.nextDueAt||0)-new Date(b.nextDueAt||0)).slice(0,5);
@@ -7313,9 +7366,17 @@ function renderPaymentBlock(){
   if(s.intestatario) cells += `<div>Intestatario<br><b>${s.intestatario}</b></div>`;
   if(s.banca) cells += `<div>Banca<br><b>${s.banca}</b></div>`;
   if(s.sdi) cells += `<div>Cod. univoco SDI<br><b>${s.sdi}</b></div>`;
-  if(notePagamento) cells += `<div class="span3">Note<br><b>${notePagamento}</b></div>`;
+  if(notePagamento) cells += `<div class="span3" data-edit-payment-note style="cursor:pointer;" title="Clicca per modificare le note di pagamento">Note <span style="font-size:10px; color:var(--accent); font-weight:600;">✏️ modifica</span><br><b>${notePagamento}</b></div>`;
   grid.innerHTML = cells;
 }
+// Le "Note" nel cartiglio sono un riepilogo: un clic porta al campo "Note di pagamento" da modificare.
+document.getElementById('paymentBlockGrid').addEventListener('click', e=>{
+  if(!e.target.closest('[data-edit-payment-note]')) return;
+  const t = document.getElementById('fNotePagamento');
+  if(!t) return;
+  t.scrollIntoView({ behavior:'smooth', block:'center' });
+  setTimeout(()=>{ t.focus(); t.style.transition = 'box-shadow .3s'; t.style.boxShadow = '0 0 0 3px var(--accent)'; setTimeout(()=>{ t.style.boxShadow = ''; }, 1600); }, 350);
+});
 
 function openSettingsModal(){
   const s = studioSettings;
@@ -7439,8 +7500,8 @@ function scheduleSave(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveDraft, 400);
 }
-async function saveDraft(){
-  const state = {
+function captureEditorState(){
+  return {
     cart, idCounter,
     client:{
       cliente: document.getElementById('fCliente').value,
@@ -7469,6 +7530,9 @@ async function saveDraft(){
       hidePrices: document.getElementById('fHidePrices').checked
     }
   };
+}
+async function saveDraft(){
+  const state = captureEditorState();
   try{
     await window.storage.set('preventivo-draft', JSON.stringify(state), false);
   }catch(e){ console.error('Errore salvataggio bozza', e); }
@@ -9777,6 +9841,21 @@ if('serviceWorker' in navigator){
         body: JSON.stringify({ mode:'download-signed-document', key, quoteId })
       });
       if(!res.ok){
+        // Prima capisco perché manca: se c'è una lettera di incarico non ancora firmata, il documento completo non esiste ancora.
+        try{
+          const lk = await fetch('/.netlify/functions/public-quote', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ mode:'create-link', key, quoteId }) });
+          const lkd = await lk.json();
+          if(lkd && lkd.token){
+            const gq = await fetch('/.netlify/functions/public-quote', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ mode:'get', token: lkd.token }) });
+            const gqd = await gq.json();
+            const qq = gqd && gqd.quote;
+            const hasC = !!(qq && qq.contratto && Array.isArray(qq.contratto.sections) && qq.contratto.sections.length);
+            if(qq && qq.firma && qq.firma.firmato && hasC && !(qq.firmaContratto && qq.firmaContratto.firmato)){
+              alert('Il cliente ha firmato il preventivo ma NON ancora la lettera di incarico (la seconda firma).\n\nIl documento firmato completo sarà scaricabile appena firma anche quella. Puoi ricordarglielo inviandogli di nuovo il link con "Link cliente".');
+              return;
+            }
+          }
+        }catch(e){ /* se il controllo fallisce, si prosegue con il tentativo di rigenerazione */ }
         // PDF mai conservato (firma fatta prima dell'aggiornamento): apro il link cliente, che lo rigenera e lo salva.
         alert('Il PDF firmato non era ancora stato salvato. Apro la pagina del preventivo: attendi qualche secondo che venga generato e salvato, poi torna qui e riclicca "Documento firmato".');
         estimlyOpenClientLink(quoteId, true);
