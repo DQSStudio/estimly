@@ -26,6 +26,74 @@ function sanitizeSequenceDays(input) {
   return Array.from(new Set(days)).sort((a, b) => a - b);
 }
 
+// Allegati PDF dell'email di invio (preventivo + lettera di incarico + eventuali PDF scelti dallo studio).
+// Limiti: massimo 5 file, solo PDF, massimo 4 MB di PDF in tutto (il base64 pesa circa un terzo in più e
+// la richiesta alla Netlify Function ha un limite di circa 6 MB). Gli allegati non vengono salvati.
+const MAX_ATTACH_FILES = 5;
+const MAX_ATTACH_BYTES = 4 * 1024 * 1024;
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+// Dimensione decodificata del base64, oppure -1 se il contenuto non è base64 valido.
+function base64DecodedSize(b64) {
+  const clean = b64.replace(/\s/g, '');
+  if (!clean.length || clean.length % 4 !== 0 || !B64_RE.test(clean)) return -1;
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  return (clean.length / 4) * 3 - pad;
+}
+
+// Nome file ripulito (senza accenti né caratteri strani), sempre con estensione .pdf; se il nome
+// compare più volte nello stesso invio si aggiunge un numero: "Offerta (2).pdf".
+function cleanAttachmentName(name, used) {
+  let base = String(name || '').replace(/\.pdf$/i, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  base = base.replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+  if (!base) base = 'allegato';
+  let candidate = base + '.pdf';
+  let n = 2;
+  while (used.has(candidate.toLowerCase())) {
+    candidate = `${base} (${n}).pdf`;
+    n += 1;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+// Valida gli allegati arrivati dal client (attachments[] e il singolo attachment della lettera di incarico).
+// Ritorna { error, reason } se non vanno bene, altrimenti { list } pronti per Resend.
+function validateAttachments(body) {
+  if (body.attachments !== undefined && !Array.isArray(body.attachments)) {
+    return { error: 'attachments_invalid', reason: 'formato allegati non valido' };
+  }
+  const raw = [...(Array.isArray(body.attachments) ? body.attachments : []), ...(body.attachment ? [body.attachment] : [])];
+  if (raw.length > MAX_ATTACH_FILES) {
+    return { error: 'attachments_invalid', reason: `troppi file: massimo ${MAX_ATTACH_FILES}` };
+  }
+  const used = new Set();
+  const list = [];
+  let totalBytes = 0;
+  for (const item of raw) {
+    if (!item || typeof item.filename !== 'string' || typeof item.contentBase64 !== 'string' || !item.contentBase64) {
+      return { error: 'attachments_invalid', reason: 'allegato incompleto' };
+    }
+    if (!/\.pdf$/i.test(item.filename)) {
+      return { error: 'attachments_invalid', reason: `"${item.filename}" non è un PDF: si possono allegare solo file .pdf` };
+    }
+    const size = base64DecodedSize(item.contentBase64);
+    if (size < 0) {
+      return { error: 'attachments_invalid', reason: `"${item.filename}" non è un file valido` };
+    }
+    // I PDF iniziano con "%PDF": in base64 diventa "JVBERi0".
+    if (!item.contentBase64.startsWith('JVBERi0')) {
+      return { error: 'attachments_invalid', reason: `"${item.filename}" non sembra un PDF` };
+    }
+    totalBytes += size;
+    list.push({ filename: cleanAttachmentName(item.filename, used), content: item.contentBase64.replace(/\s/g, '') });
+  }
+  if (totalBytes > MAX_ATTACH_BYTES) {
+    return { error: 'attachments_invalid', reason: 'allegati troppo grandi: in tutto massimo 4 MB di PDF. Riduci o comprimi i file e riprova.' };
+  }
+  return { list };
+}
+
 // null quando la sequenza è vuota (nessun promemoria automatico scelto per questo preventivo):
 // il follow-up resta attivo per tracciare apertura/click/firma, ma followup-cron.js non ha
 // nulla da inviare (step < sequenceDays.length è già falso con lunghezza 0).
@@ -138,6 +206,12 @@ export default async (req) => {
       return new Response(JSON.stringify({ error: 'email_not_configured' }), { status: 400 });
     }
 
+    const checked = validateAttachments(body);
+    if (checked.error) {
+      return new Response(JSON.stringify(checked), { status: 400 });
+    }
+    const attachments = checked.list;
+
     const now = new Date().toISOString();
     const sequenceDays = sanitizeSequenceDays(f.sequenceDays);
     let entry = list.find((x) => x.quoteRef === f.quoteRef);
@@ -185,10 +259,6 @@ export default async (req) => {
     // (buildQuotePdfBase64 in index.html) e passato qui come base64 grezzo, nel formato
     // atteso dall'API Resend (`attachments[].content`). La firma resta sempre tramite il
     // link online, mai tramite questo allegato.
-    const attachment = body.attachment;
-    const attachments = (attachment && attachment.filename && attachment.contentBase64)
-      ? [{ filename: attachment.filename, content: attachment.contentBase64 }]
-      : undefined;
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -201,7 +271,7 @@ export default async (req) => {
           to: f.clienteEmail,
           subject,
           html: f.html,
-          ...(attachments ? { attachments } : {}),
+          ...(attachments.length ? { attachments } : {}),
           tags: [
             { name: 'followup_id', value: entry.id },
             { name: 'license_key', value: key.toLowerCase() }
@@ -216,7 +286,7 @@ export default async (req) => {
       return new Response(JSON.stringify({ error: 'send_failed', detail: String(e) }), { status: 502 });
     }
 
-    entry.events.push({ type: isPres ? 'inviato_presentazione' : 'inviato_preventivo', at: now });
+    entry.events.push({ type: isPres ? 'inviato_presentazione' : 'inviato_preventivo', at: now, allegati: attachments.length });
     await followupsStore.setJSON(key, list);
     return new Response(JSON.stringify({ ok: true, followup: entry }), { status: 200 });
   }
