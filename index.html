@@ -2406,7 +2406,7 @@ body.estimly2-theme #aiGenerateBtn{ border-radius:12px; font-family:var(--e2-fon
   <div class="contract-manager" id="contractManagerBox" style="max-width:1000px;">
     <div class="field-section-label" style="margin-top:0;">Contratti</div>
     <p class="e2-ct-lead">Scrivi i tuoi modelli di contratto, divisi in sezioni. Alla stampa useranno la stessa intestazione e logo del preventivo.</p>
-    <div class="e2-ph-box"><div class="e2-ph-title">Segnaposto <span>clicca per inserirli nel testo su cui stai scrivendo</span></div><div class="e2-ph-row"><button type="button" class="e2-ph" data-ph="{cliente}">{cliente}</button><button type="button" class="e2-ph" data-ph="{indirizzo_cliente}">{indirizzo_cliente}</button><button type="button" class="e2-ph" data-ph="{cf_piva_cliente}">{cf_piva_cliente}</button><button type="button" class="e2-ph" data-ph="{numero_preventivo}">{numero_preventivo}</button><button type="button" class="e2-ph" data-ph="{data}">{data}</button><button type="button" class="e2-ph" data-ph="{oggetto}">{oggetto}</button><button type="button" class="e2-ph" data-ph="{totale}">{totale}</button><button type="button" class="e2-ph" data-ph="{validita}">{validita}</button><button type="button" class="e2-ph" data-ph="{studio_nome}">{studio_nome}</button><button type="button" class="e2-ph" data-ph="{studio_indirizzo}">{studio_indirizzo}</button><button type="button" class="e2-ph" data-ph="{studio_piva}">{studio_piva}</button></div></div>
+    <div class="e2-ph-box"><div class="e2-ph-title">Segnaposto <span>clicca per inserirli nel testo su cui stai scrivendo</span></div><div class="e2-ph-row"><button type="button" class="e2-ph" data-ph="{cliente}">{cliente}</button><button type="button" class="e2-ph" data-ph="{indirizzo_cliente}">{indirizzo_cliente}</button><button type="button" class="e2-ph" data-ph="{cf_piva_cliente}">{cf_piva_cliente}</button><button type="button" class="e2-ph" data-ph="{indirizzo_intervento}">{indirizzo_intervento}</button><button type="button" class="e2-ph" data-ph="{numero_preventivo}">{numero_preventivo}</button><button type="button" class="e2-ph" data-ph="{data}">{data}</button><button type="button" class="e2-ph" data-ph="{oggetto}">{oggetto}</button><button type="button" class="e2-ph" data-ph="{totale}">{totale}</button><button type="button" class="e2-ph" data-ph="{validita}">{validita}</button><button type="button" class="e2-ph" data-ph="{studio_nome}">{studio_nome}</button><button type="button" class="e2-ph" data-ph="{studio_indirizzo}">{studio_indirizzo}</button><button type="button" class="e2-ph" data-ph="{studio_piva}">{studio_piva}</button></div></div>
     <div id="contractTemplatesList"></div>
     <button type="button" id="addContractTemplateBtn" class="new-item-btn" style="margin-top:6px;">+ Nuovo modello di contratto</button>
   </div>
@@ -4908,9 +4908,15 @@ function scheduleStudioSave(){
 function getContractData(){
   const s = studioSettings;
   const cliente = document.getElementById('fCliente').value || '';
-  const indirizzoCliente = document.getElementById('fIndirizzo').value || '';
-  const cf = document.getElementById('fCF').value || '';
-  const piva = document.getElementById('fPiva').value || '';
+  // Se nel preventivo mancano dei dati cliente che nel frattempo sono stati aggiunti in rubrica,
+  // li prendiamo dalla scheda (cercata per nome): i campi compilati a mano nel preventivo restano
+  // sempre prioritari.
+  const _nome = cliente.trim().toLowerCase();
+  const rub = _nome ? ((typeof clients !== 'undefined' && clients) || []).find(x => ((x.cliente||'').trim().toLowerCase()) === _nome) : null;
+  const indirizzoCliente = document.getElementById('fIndirizzo').value || (rub && rub.indirizzo) || '';
+  const cf = document.getElementById('fCF').value || (rub && rub.cf) || '';
+  const piva = document.getElementById('fPiva').value || (rub && rub.piva) || '';
+  const indirizzoIntervento = document.getElementById('fIndirizzoIntervento').value || (rub && rub.indirizzoIntervento) || indirizzoCliente;
   const progetto = document.getElementById('fProgetto').value || '';
   const dataRaw = document.getElementById('fData').value;
   const dataFmt = dataRaw ? new Date(dataRaw+'T00:00:00').toLocaleDateString('it-IT') : '';
@@ -4928,7 +4934,7 @@ function getContractData(){
   const totale = baseIva + baseIva*regime.rate;
 
   return {
-    cliente, indirizzo_cliente: indirizzoCliente,
+    cliente, indirizzo_cliente: indirizzoCliente, indirizzo_intervento: indirizzoIntervento || '—',
     cf_piva_cliente: [cf, piva].filter(Boolean).join(' / ') || '—',
     numero_preventivo: numero, data: dataFmt, oggetto: progetto || '—',
     totale: '€ ' + fmt(totale), validita,
