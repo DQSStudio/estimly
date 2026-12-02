@@ -2357,6 +2357,17 @@ body.estimly2-theme #aiGenerateBtn{ border-radius:12px; font-family:var(--e2-fon
           </select>
         </div>
       </div>
+
+      <div class="extra-pages-section" id="allegatiPdfSection">
+        <div class="field-section-label" style="margin-top:18px;">Allegati PDF</div>
+        <div style="font-size:11px; color:var(--ink-soft); margin-bottom:8px;">PDF da allegare al preventivo (es. planimetrie, schede tecniche). Non partono per email: il cliente li legge e firma online, e il documento firmato li contiene tutti. Massimo 4 MB in tutto.</div>
+        <div id="allegatiPdfList"></div>
+        <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; align-items:center;">
+          <label class="btn-cancel" style="padding:7px 14px; font-size:12px; cursor:pointer;">+ Carica PDF<input type="file" id="allegatoPdfInput" accept="application/pdf,.pdf" multiple style="display:none;"></label>
+          <span id="allegatiPdfTotale" style="font-size:11px; color:var(--ink-soft);"></span>
+        </div>
+        <div id="allegatiPdfStatus" style="font-size:11px; color:var(--ink-soft); margin-top:6px;"></div>
+      </div>
     </div>
 
     <div class="cartiglio">
@@ -3979,6 +3990,7 @@ function editQuoteById(id){
   updateEditingQuoteBar();
 }
 function updateEditingQuoteBar(){
+  if(typeof renderAllegatiPdf === 'function') renderAllegatiPdf();
   const bar = document.getElementById('editingQuoteBar');
   if(!bar) return;
   const q = editingQuoteId ? savedQuotes.find(x=>x.id===editingQuoteId) : null;
@@ -5368,11 +5380,12 @@ async function updateFollowupStatus(newStatus){
 // bloccato dai client di posta; (2) l'importo e il dettaglio voci restano confinati alla pagina
 // online, coerente col fatto che anche il PDF non viene più allegato qui (il cliente lo scarica,
 // con la propria firma riportata in calce, solo dopo aver firmato — vedi preventivo.html).
-function buildQuoteEmailHtml(clientLinkUrl, pagamenti){
+function buildQuoteEmailHtml(clientLinkUrl, pagamenti, nPdf){
   // Documenti presenti nel preventivo: se c'è un contratto (lettera di incarico) l'email lo dice
   // esplicitamente e spiega che le firme sono due, così il cliente sa cosa troverà nel link.
   const contrattoSnap = (typeof buildContractSnapshot === 'function') ? buildContractSnapshot() : null;
   const nExtra = (typeof extraPages !== 'undefined' && Array.isArray(extraPages)) ? extraPages.filter(p=>(p.testo||'').trim()).length : 0;
+  const nAllegati = (Number(nPdf) || 0) + nExtra;
   const s = studioSettings;
   const accent = s.colorPrimary || '#4338CA';
   const cliente = document.getElementById('fCliente').value || '—';
@@ -5422,10 +5435,10 @@ function buildQuoteEmailHtml(clientLinkUrl, pagamenti){
         <li>Preventivo${numero!=='—'?` n. ${escapeHtml(numero)}`:''}</li>
         <li><b>${escapeHtml(contrattoSnap.nome || 'Lettera di incarico professionale')}</b></li>
       </ol>
-      ${nExtra ? `<div style="font-size:12px; color:#666; margin-top:6px;">Sono inclusi anche ${nExtra} ${nExtra===1?'allegato':'allegati'}.</div>` : ''}
-      <div style="font-size:12px; color:#666; margin-top:8px; line-height:1.5;">Dal pulsante qui sotto potrà leggere tutto e firmare in due passaggi: prima il preventivo, poi il contratto. Al termine potrà scaricare il documento firmato.</div>
-    </div>` : (nExtra ? `
-    <div style="font-size:12px; color:#666; margin-top:10px;">Il documento include ${nExtra} ${nExtra===1?'allegato':'allegati'}.</div>` : '');
+      ${nPdf ? `<div style="font-size:12px; color:#666; margin-top:6px;">Sono inclusi anche ${nPdf} ${nPdf===1?'allegato PDF':'allegati PDF'}.</div>` : ''}
+      <div style="font-size:12px; color:#666; margin-top:8px; line-height:1.5;">Dal pulsante qui sotto potrà leggere tutto e firmare con un'unica firma, che vale sia per il preventivo sia per la lettera di incarico. Al termine potrà scaricare il documento firmato con tutti gli allegati.</div>
+    </div>` : (nAllegati ? `
+    <div style="font-size:12px; color:#666; margin-top:10px;">Il documento include ${nAllegati} ${nAllegati===1?'allegato':'allegati'}.</div>` : '');
 
   return `
   <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif; max-width:640px; margin:0 auto; color:#222;">
@@ -5663,34 +5676,16 @@ document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=
     btn.textContent = originalLabel;
     return;
   }
-  const html = buildQuoteEmailHtml(clientLinkUrl, savedEntryForEmail && savedEntryForEmail.client ? savedEntryForEmail.client.pagamenti : []);
-  // Se il preventivo ha un contratto, la lettera di incarico viaggia anche come PDF allegato
-  // (da leggere); la firma resta comunque dal link online.
-  let contractAttachment = null;
-  if(buildContractSnapshot()){
-    btn.textContent = 'Preparo la lettera di incarico…';
-    try{
-      const pdf = await generateStudioPdf({ only:'contract' });
-      if(pdf){
-        const buf = new Uint8Array(await pdf.blob.arrayBuffer());
-        let bin = ''; for(let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
-        contractAttachment = { filename: pdf.filename, contentBase64: btoa(bin) };
-      }
-    }catch(err){ console.error('PDF lettera di incarico non creato', err); }
-    if(!contractAttachment && !confirm('Non sono riuscito a creare il PDF della lettera di incarico da allegare. Inviare comunque l\'email con il solo link (il contratto si legge e si firma da lì)?')){
-      btn.disabled = false; btn.textContent = originalLabel;
-      return;
-    }
-    btn.textContent = 'Invio in corso...';
-  }
+  const html = buildQuoteEmailHtml(clientLinkUrl, savedEntryForEmail && savedEntryForEmail.client ? savedEntryForEmail.client.pagamenti : [], savedEntryForEmail && savedEntryForEmail.client && Array.isArray(savedEntryForEmail.client.allegatiPdf) ? savedEntryForEmail.client.allegatiPdf.length : 0);
+  // Nessun PDF viaggia per email: preventivo, lettera di incarico e allegati si leggono e si
+  // firmano (una sola firma) dal link online.
   try{
     const res = await fetch('/.netlify/functions/followups', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({
         key, action:'send',
-        followup: { quoteRef:numero, numero, clienteNome:cliente, clienteEmail, oggetto:progetto, totale, subject, html, sequenceDays: getFollowupSequenceDays(), leadId: quoteLeadId() },
-        ...(contractAttachment ? { attachment: contractAttachment } : {})
+        followup: { quoteRef:numero, numero, clienteNome:cliente, clienteEmail, oggetto:progetto, totale, subject, html, sequenceDays: getFollowupSequenceDays(), leadId: quoteLeadId() }
       })
     });
     const data = await res.json();
@@ -7210,8 +7205,120 @@ document.getElementById('e2HAddFreeBtn').addEventListener('click', ()=>{
 });
 /* ===================== fine Costruttore orizzontale ===================== */
 
+/* ===================== Allegati PDF del preventivo ===================== */
+const ALLEGATI_PDF_MAX_BYTES = 4 * 1024 * 1024;
+function currentAllegatiPdf(){
+  const entry = editingQuoteId ? savedQuotes.find(x=>x.id===editingQuoteId) : null;
+  return (entry && Array.isArray(entry.client && entry.client.allegatiPdf)) ? entry.client.allegatiPdf : [];
+}
+function allegatiPdfTotal(list){ return list.reduce((s,a)=>s+(Number(a.size)||0),0); }
+function fmtMB(bytes){ return (bytes/1024/1024).toFixed(2).replace('.', ',') + ' MB'; }
+function setAllegatiStatus(msg){ const el = document.getElementById('allegatiPdfStatus'); if(el) el.textContent = msg || ''; }
+function renderAllegatiPdf(){
+  const box = document.getElementById('allegatiPdfList');
+  if(!box) return;
+  const list = currentAllegatiPdf();
+  box.innerHTML = list.length ? list.map(a => `
+    <div style="display:flex; align-items:center; gap:10px; padding:7px 10px; border:1px solid var(--border); border-radius:var(--radius-sm); margin-bottom:6px; background:var(--surface);">
+      <span style="flex:1; font-size:12.5px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📄 ${escapeHtml(a.nome)}</span>
+      <span style="font-size:11px; color:var(--ink-soft); white-space:nowrap;">${fmtMB(a.size)}</span>
+      <button type="button" data-att-del="${escapeHtml(a.id)}" style="border:none; background:none; color:var(--danger); font-size:11px; cursor:pointer;">Rimuovi</button>
+    </div>`).join('') : '<div style="font-size:11.5px; color:var(--ink-faint);">Nessun allegato PDF.</div>';
+  const tot = document.getElementById('allegatiPdfTotale');
+  if(tot) tot.textContent = list.length ? `${list.length} file · ${fmtMB(allegatiPdfTotal(list))} di 4 MB` : '';
+}
+function readFileAsBase64(file){
+  return new Promise((resolve, reject)=>{
+    const fr = new FileReader();
+    fr.onload = ()=>{ const m = /^data:[^,]*,(.*)$/.exec(String(fr.result||'')); m ? resolve(m[1]) : reject(new Error('lettura')); };
+    fr.onerror = ()=>reject(fr.error || new Error('lettura'));
+    fr.readAsDataURL(file);
+  });
+}
+const ALLEGATO_ERR_TESTO = {
+  file_non_pdf: 'non è un PDF valido',
+  file_non_valido: 'non può essere letto',
+  limite_superato: 'supera il limite di 4 MB in tutto',
+  troppi_allegati: 'hai già raggiunto il numero massimo di allegati',
+  invalid_license: 'licenza non valida',
+  not_found: 'preventivo non trovato: salvalo e riprova'
+};
+document.getElementById('allegatoPdfInput').addEventListener('change', async (ev)=>{
+  const files = Array.from(ev.target.files || []);
+  ev.target.value = '';
+  if(!files.length) return;
+  const key = getLicenseKey();
+  if(!key){ alert('Chiave di licenza non trovata.'); return; }
+  const cliente = document.getElementById('fCliente').value.trim();
+  if(!cliente){ alert('Inserisci almeno il nome del cliente prima di allegare un PDF.'); return; }
+  const input = document.getElementById('allegatoPdfInput');
+  input.disabled = true;
+  try{
+    // Il PDF si lega a un preventivo salvato: lo salviamo (o aggiorniamo) prima di caricarlo.
+    const entry = await persistCurrentQuoteEntry();
+    if(editingQuoteId !== entry.id){ editingQuoteId = entry.id; updateEditingQuoteBar(); }
+    for(const file of files){
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      if(!isPdf){ setAllegatiStatus(`«${file.name}» non è un PDF: non caricato.`); continue; }
+      const list = currentAllegatiPdf();
+      if(allegatiPdfTotal(list) + file.size > ALLEGATI_PDF_MAX_BYTES){
+        setAllegatiStatus(`«${file.name}» farebbe superare il limite di 4 MB in tutto: non caricato.`);
+        continue;
+      }
+      setAllegatiStatus(`Carico «${file.name}»…`);
+      const pdfBase64 = await readFileAsBase64(file);
+      const res = await fetch('/.netlify/functions/public-quote', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ mode:'upload-attachment', key, quoteId: entry.id, nome: file.name, pdfBase64 })
+      });
+      const data = await res.json().catch(()=>({}));
+      if(!data.ok){
+        setAllegatiStatus(`«${file.name}»: ${ALLEGATO_ERR_TESTO[data.error] || 'caricamento non riuscito, riprova'}.`);
+        continue;
+      }
+      const saved = savedQuotes.find(x=>x.id===entry.id);
+      if(saved){
+        saved.client = { ...(saved.client||{}), allegatiPdf: [...currentAllegatiPdf(), data.allegato] };
+        await persistSavedQuotesLocal();
+      }
+      renderAllegatiPdf();
+      setAllegatiStatus(`«${file.name}» caricato.`);
+    }
+  }catch(err){
+    console.error('Caricamento allegato non riuscito', err);
+    setAllegatiStatus('Caricamento non riuscito. Controlla la connessione e riprova.');
+  }finally{
+    input.disabled = false;
+    renderAllegatiPdf();
+  }
+});
+document.getElementById('allegatiPdfList').addEventListener('click', async (ev)=>{
+  const btn = ev.target.closest('[data-att-del]');
+  if(!btn || !editingQuoteId) return;
+  const att = currentAllegatiPdf().find(a=>a.id===btn.getAttribute('data-att-del'));
+  if(!att || !confirm(`Rimuovere «${att.nome}» dal preventivo?`)) return;
+  const key = getLicenseKey();
+  try{
+    const res = await fetch('/.netlify/functions/public-quote', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ mode:'delete-attachment', key, quoteId: editingQuoteId, attId: att.id })
+    });
+    const data = await res.json().catch(()=>({}));
+    if(!data.ok){ setAllegatiStatus('Rimozione non riuscita, riprova.'); return; }
+    const saved = savedQuotes.find(x=>x.id===editingQuoteId);
+    if(saved){
+      saved.client = { ...(saved.client||{}), allegatiPdf: currentAllegatiPdf().filter(a=>a.id!==att.id) };
+      await persistSavedQuotesLocal();
+    }
+    setAllegatiStatus('');
+    renderAllegatiPdf();
+  }catch(err){ setAllegatiStatus('Rimozione non riuscita: controlla la connessione.'); }
+});
+/* ===================== fine Allegati PDF ===================== */
+
 /* ===================== Pagine extra del preventivo ===================== */
 function renderExtraPages(){
+  if(typeof renderAllegatiPdf === 'function') renderAllegatiPdf();
   const box = document.getElementById('extraPagesList');
   if(!box) return;
   if(extraPages.length === 0){
@@ -8803,6 +8910,17 @@ document.getElementById('pdfDownloadBtn').addEventListener('click', async ()=>{
   btn.disabled = true; btn.textContent = 'Preparo il PDF…';
   try{
     const res = await generateStudioPdf();
+    // Il PDF scaricato dallo studio è preventivo + lettera di incarico + allegati PDF, in un unico file.
+    if(editingQuoteId && currentAllegatiPdf().length){
+      const buf = new Uint8Array(await res.blob.arrayBuffer());
+      let bin = ''; for(let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+      const mr = await fetch('/.netlify/functions/public-quote', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ mode:'merge-attachments', key: getLicenseKey(), quoteId: editingQuoteId, pdfBase64: btoa(bin) })
+      });
+      if(!mr.ok) throw new Error('merge_attachments');
+      res.blob = new Blob([await mr.arrayBuffer()], { type:'application/pdf' });
+    }
     showPdfReadyDialog(res);
   }catch(err){
     console.error('Errore generazione PDF', err);

@@ -67,7 +67,7 @@ const ACTION_CAPS = {
   estimlyai: { _default: 'quotes.create' },
   'desearq-costi': { _default: 'money.read' },
   'estimly-benchmarks': { _default: 'quotes.read' },
-  'public-quote': { 'create-link': 'followups.write', 'create-presentation-link': 'leads.write', 'download-signed-document': 'quotes.read' },
+  'public-quote': { 'create-link': 'followups.write', 'create-presentation-link': 'leads.write', 'download-signed-document': 'quotes.read', 'upload-attachment': 'quotes.update', 'delete-attachment': 'quotes.update', 'merge-attachments': 'quotes.read', 'get-attachment': 'quotes.read' },
   'validate-key': { _default: null },
   'team-auth': { _default: null }
 };

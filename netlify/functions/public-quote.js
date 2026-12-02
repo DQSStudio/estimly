@@ -3,6 +3,7 @@ import { getStore } from '@netlify/blobs';
 import { syncQuoteToDesearqManager } from './desearq-sync.js';
 import { normalizeCanvaUrl, loadExtraHosts } from './canva-url.js';
 import { licenseStore } from './lib/licenze.js';
+import { ATTACH_STORE, MAX_ATTACH_TOTAL_BYTES, MAX_ATTACH_FILES, attachmentKey, listOf, totalBytes, decodePdfBase64, mergeWithAttachments, loadAttachmentBytes } from './lib/quote-attachments.js';
 
 // ===================== Pagina pubblica del preventivo (Estimly 2.0) =====================
 // Espone un preventivo tramite un token opaco (non indovinabile), senza richiedere login al
@@ -58,6 +59,8 @@ function canonicalQuoteContent(quote){
   // Aggiunti solo se presenti, così le impronte dei preventivi senza allegati restano identiche a prima.
   if(att.pagineExtra.length) extra.pagineExtra = att.pagineExtra;
   if(att.contratto) extra.contratto = att.contratto;
+  const allegati = listOf(quote.client).map(a => ({ id: a.id, nome: a.nome, size: a.size }));
+  if(allegati.length) extra.allegatiPdf = allegati;
   return JSON.stringify({
     ...extra,
     numero: quote.client?.numero || '',
@@ -136,6 +139,7 @@ function sanitizeQuote(q){
     aliquotaCustom: q.client?.aliquotaCustom || 22,
     hidePrices: !!q.client?.hidePrices,
     ...cleanAttachments(q.client),
+    allegatiPdf: listOf(q.client).map(a => ({ id: a.id, nome: a.nome, size: a.size })),
     concluso: !!q.concluso,
     firma: q.client?.firma ? {
       firmato: true,
@@ -303,7 +307,11 @@ async function signPublicQuote(licenses, dataStore, body, req){
     hashDocumento
   };
 
-  quote.client = { ...quote.client, firma };
+  // Firma unica: con un contratto allegato la stessa firma vale anche per la lettera di incarico
+  // (stesso hash, stessa data). Resta la vecchia "seconda firma" solo per i preventivi già firmati
+  // prima di questa modifica (vedi scope 'contratto' sopra).
+  const hasContract = !!cleanAttachments(quote.client).contratto;
+  quote.client = { ...quote.client, firma, ...(hasContract ? { firmaContratto: { ...firma } } : {}) };
   // La firma del cliente è di per sé un'accettazione: segna il preventivo come "Vinto" in
   // automatico, così lo studio non deve anche spuntarlo a mano (il flag manuale resta comunque
   // disponibile in Preventivi salvati per tutti i casi accettati fuori da questo link, es. a
@@ -393,6 +401,14 @@ async function storeSignedDocument(licenses, dataStore, body){
   }catch(err){
     return { error: 'file_non_valido' };
   }
+  // Il documento firmato contiene anche gli allegati PDF del preventivo, in coda al documento base.
+  try{
+    const list = listOf(quote.client);
+    const extra = await loadAttachmentBytes(getAttachmentsStore(), link.key, link.quoteId, list);
+    bytes = await mergeWithAttachments(bytes, extra);
+  }catch(err){
+    return { error: 'allegato_non_valido' };
+  }
 
   await getSignedDocsStore().set(signedDocKey(link.key, link.quoteId), bytes, { metadata: { contentType: 'application/pdf' } });
 
@@ -437,6 +453,111 @@ async function downloadSignedDocument(licenses, dataStore, body){
 
   const numero = (quote.client.numero || 'documento').replace(/[^a-zA-Z0-9_-]+/g, '_');
   return { ok: true, bytes, filename: `Accettazione_firmata_${numero}.pdf` };
+}
+
+
+// ===================== Allegati PDF del preventivo =====================
+function getAttachmentsStore(){
+  return getStore(ATTACH_STORE);
+}
+
+// Lo studio carica un PDF da allegare al preventivo. Il file resta online (Netlify Blobs) e il
+// cliente lo legge e lo firma dal link, senza che nessun PDF parta per email.
+async function uploadAttachment(licenses, dataStore, body){
+  const quoteId = body.quoteId;
+  const nome = String(body.nome || 'allegato.pdf').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 120) || 'allegato.pdf';
+  if(!body.key || !quoteId || !body.pdfBase64) return { error: 'missing_fields' };
+
+  const license = await licenses.get(body.key, { type: 'json' });
+  if(!license || license.status !== 'active') return { error: 'invalid_license' };
+
+  const record = await loadStudioRecord(dataStore, body.key);
+  const savedQuotes = (record && Array.isArray(record.savedQuotes)) ? record.savedQuotes : [];
+  const idx = savedQuotes.findIndex(q => q.id === quoteId);
+  if(idx === -1) return { error: 'not_found' };
+
+  const dec = decodePdfBase64(body.pdfBase64);
+  if(dec.error) return { error: dec.error };
+  const bytes = dec.bytes;
+
+  const quote = savedQuotes[idx];
+  const list = listOf(quote.client);
+  if(list.length >= MAX_ATTACH_FILES) return { error: 'troppi_allegati' };
+  if(totalBytes(list) + bytes.length > MAX_ATTACH_TOTAL_BYTES) return { error: 'limite_superato' };
+
+  const id = randomToken().slice(0, 24);
+  await getAttachmentsStore().set(attachmentKey(body.key, quoteId, id), bytes, { metadata: { contentType: 'application/pdf' } });
+
+  const nuovo = { id, nome, size: bytes.length };
+  quote.client = { ...quote.client, allegatiPdf: [...list, nuovo] };
+  savedQuotes[idx] = quote;
+  await saveStudioRecord(dataStore, body.key, { ...record, savedQuotes });
+  return { ok: true, allegato: nuovo, totale: totalBytes(quote.client.allegatiPdf) };
+}
+
+async function deleteAttachment(licenses, dataStore, body){
+  const quoteId = body.quoteId;
+  if(!body.key || !quoteId || !body.attId) return { error: 'missing_fields' };
+  const license = await licenses.get(body.key, { type: 'json' });
+  if(!license || license.status !== 'active') return { error: 'invalid_license' };
+
+  const record = await loadStudioRecord(dataStore, body.key);
+  const savedQuotes = (record && Array.isArray(record.savedQuotes)) ? record.savedQuotes : [];
+  const idx = savedQuotes.findIndex(q => q.id === quoteId);
+  if(idx === -1) return { error: 'not_found' };
+
+  const quote = savedQuotes[idx];
+  const list = listOf(quote.client);
+  if(!list.some(a => a.id === body.attId)) return { error: 'not_found' };
+  await getAttachmentsStore().delete(attachmentKey(body.key, quoteId, body.attId));
+  quote.client = { ...quote.client, allegatiPdf: list.filter(a => a.id !== body.attId) };
+  savedQuotes[idx] = quote;
+  await saveStudioRecord(dataStore, body.key, { ...record, savedQuotes });
+  return { ok: true, totale: totalBytes(quote.client.allegatiPdf) };
+}
+
+// Un allegato: al cliente basta il token del preventivo; allo studio serve la sua licenza.
+async function getAttachment(licenses, dataStore, body){
+  const attId = body.attId;
+  let key, quoteId;
+  if(body.token){
+    const link = await getLinksStore().get(String(body.token).trim(), { type: 'json' });
+    if(!link) return { error: 'not_found' };
+    key = link.key; quoteId = link.quoteId;
+  } else {
+    key = body.key; quoteId = body.quoteId;
+  }
+  if(!key || !quoteId || !attId) return { error: 'missing_fields' };
+  const license = await licenses.get(key, { type: 'json' });
+  if(!license || license.status !== 'active') return { error: 'not_found' };
+
+  const record = await loadStudioRecord(dataStore, key);
+  const savedQuotes = (record && Array.isArray(record.savedQuotes)) ? record.savedQuotes : [];
+  const quote = savedQuotes.find(q => q.id === quoteId);
+  const att = listOf(quote && quote.client).find(a => a.id === attId);
+  if(!att) return { error: 'not_found' };
+  const bytes = await getAttachmentsStore().get(attachmentKey(key, quoteId, attId), { type: 'arrayBuffer' });
+  if(!bytes) return { error: 'not_found' };
+  return { ok: true, bytes, filename: att.nome || 'allegato.pdf' };
+}
+
+// Documento base generato dallo studio (preventivo + lettera) con in coda gli allegati PDF.
+async function mergeQuoteAttachments(licenses, dataStore, body){
+  if(!body.key || !body.quoteId || !body.pdfBase64) return { error: 'missing_fields' };
+  const license = await licenses.get(body.key, { type: 'json' });
+  if(!license || license.status !== 'active') return { error: 'invalid_license' };
+  const dec = decodePdfBase64(body.pdfBase64);
+  if(dec.error) return { error: dec.error };
+  const record = await loadStudioRecord(dataStore, body.key);
+  const savedQuotes = (record && Array.isArray(record.savedQuotes)) ? record.savedQuotes : [];
+  const quote = savedQuotes.find(q => q.id === body.quoteId);
+  if(!quote) return { error: 'not_found' };
+  try{
+    const extra = await loadAttachmentBytes(getAttachmentsStore(), body.key, body.quoteId, listOf(quote.client));
+    return { ok: true, bytes: await mergeWithAttachments(dec.bytes, extra) };
+  }catch(err){
+    return { error: 'allegato_non_valido' };
+  }
 }
 
 // ===================== Presentazione prima del preventivo =====================
@@ -522,7 +643,9 @@ export default async (req) => {
   // Le modalità usate dall'app dello studio passano dal login (sessione o chiave); le altre arrivano
   // dal link pubblico del cliente e si autenticano con quel token.
   const studioMode = body.mode === 'create-link' || body.mode === 'create-presentation-link'
-    || (body.mode === 'download-signed-document' && body.key);
+    || (body.mode === 'download-signed-document' && body.key)
+    || body.mode === 'upload-attachment' || body.mode === 'delete-attachment' || body.mode === 'merge-attachments'
+    || (body.mode === 'get-attachment' && !body.token);
   if (studioMode) {
     const auth = await authorize(body, 'public-quote');
     if (auth.error) return auth.error;
@@ -556,6 +679,27 @@ export default async (req) => {
     if (body.mode === 'store-signed-document') {
       const result = await storeSignedDocument(licenses, dataStore, body);
       return new Response(JSON.stringify(result), { status: result.error ? 400 : 200 });
+    }
+    if (body.mode === 'upload-attachment') {
+      const result = await uploadAttachment(licenses, dataStore, body);
+      return new Response(JSON.stringify(result), { status: result.error ? 400 : 200 });
+    }
+    if (body.mode === 'delete-attachment') {
+      const result = await deleteAttachment(licenses, dataStore, body);
+      return new Response(JSON.stringify(result), { status: result.error ? 400 : 200 });
+    }
+    if (body.mode === 'merge-attachments') {
+      const result = await mergeQuoteAttachments(licenses, dataStore, body);
+      if (result.error) return new Response(JSON.stringify(result), { status: 400 });
+      return new Response(result.bytes, { status: 200, headers: { 'Content-Type': 'application/pdf' } });
+    }
+    if (body.mode === 'get-attachment') {
+      const result = await getAttachment(licenses, dataStore, body);
+      if (result.error) return new Response(JSON.stringify(result), { status: 404 });
+      return new Response(result.bytes, {
+        status: 200,
+        headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${result.filename.replace(/"/g, '')}"` }
+      });
     }
     if (body.mode === 'download-signed-document') {
       const result = await downloadSignedDocument(licenses, dataStore, body);
