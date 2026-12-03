@@ -3067,9 +3067,17 @@ body.estimly2-theme #aiGenerateBtn{ border-radius:12px; font-family:var(--e2-fon
         <input id="cpjOrePrecise" type="number" min="0" step="1" placeholder="Es. 187">
       </div>
       <div class="field-grid">
-        <div class="field"><label>Inizio progetto (mese/anno)</label><input id="cpjPeriodoInizio" type="month"></div>
-        <div class="field"><label>Fine progetto (mese/anno)</label><input id="cpjPeriodoFine" type="month"></div>
+        <div class="field"><label>Data inizio progetto</label><input id="cpjPeriodoInizio" type="date"></div>
+        <div class="field"><label>Data fine progetto</label><input id="cpjPeriodoFine" type="date"></div>
       </div>
+      <div id="cpjDurataTxt" style="font-size:12px; color:var(--ink-soft); margin:-4px 0 12px;"></div>
+      <div class="field-grid">
+        <div class="field"><label>Ore rilievo (facoltativo)</label><input id="cpjOreRilievo" type="number" min="0" step="0.5"></div>
+        <div class="field"><label>Ore progettazione (facoltativo)</label><input id="cpjOreProgettazione" type="number" min="0" step="0.5"></div>
+        <div class="field"><label>Ore cantiere / DL (facoltativo)</label><input id="cpjOreCantiere" type="number" min="0" step="0.5"></div>
+        <div class="field"><label>Numero di revisioni (facoltativo)</label><input id="cpjRevisioni" type="number" min="0" step="1"></div>
+      </div>
+      <div class="field"><label>Note (facoltativo)</label><textarea id="cpjNote" rows="2" placeholder="Cosa ha pesato di più sulle ore"></textarea></div>
       <div id="cpjCompareBox" style="display:none;"></div>
     </div>
     <div class="modal-actions">
@@ -9749,6 +9757,9 @@ if('serviceWorker' in navigator){
     const orePrec = document.getElementById('cpjOrePrecise'); if(orePrec) orePrec.value='';
     const pi = document.getElementById('cpjPeriodoInizio'); if(pi) pi.value='';
     const pf = document.getElementById('cpjPeriodoFine'); if(pf) pf.value='';
+    ['cpjOreRilievo','cpjOreProgettazione','cpjOreCantiere','cpjRevisioni'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
+    const nt = document.getElementById('cpjNote'); if(nt) nt.value='';
+    estimly3UpdateDurataTxt();
     const compareBox = document.getElementById('cpjCompareBox');
     if(compareBox){ compareBox.style.display='none'; compareBox.innerHTML=''; }
     const modal = document.getElementById('closeProjectModal');
@@ -9759,6 +9770,44 @@ if('serviceWorker' in navigator){
     const modal = document.getElementById('closeProjectModal');
     if(modal) modal.style.display='none';
     estimly3ClosingQuoteId = null;
+  }
+
+  // Durata tra due date: mesi interi più giorni residui (es. 3 mesi e 12 giorni).
+  function estimly3DurataDate(startStr, endStr){
+    if(!startStr || !endStr) return null;
+    const a = new Date(startStr + 'T00:00:00'), b = new Date(endStr + 'T00:00:00');
+    if(isNaN(a) || isNaN(b) || b < a) return null;
+    // Aggiunge m mesi ad a; se il giorno non esiste nel mese (es. 31 gennaio) usa l'ultimo giorno del mese.
+    const piuMesi = m => {
+      const y = a.getFullYear(), mo = a.getMonth() + m;
+      const ultimo = new Date(y, mo + 1, 0).getDate();
+      return new Date(y, mo, Math.min(a.getDate(), ultimo));
+    };
+    let mesi = 0;
+    while(piuMesi(mesi + 1) <= b) mesi++;
+    const giorni = Math.round((b - piuMesi(mesi)) / 86400000);
+    const totGiorni = Math.round((b - a) / 86400000);
+    return { mesi, giorni, totGiorni };
+  }
+  function estimly3UpdateDurataTxt(){
+    const box = document.getElementById('cpjDurataTxt');
+    if(!box) return;
+    const d = estimly3DurataDate(document.getElementById('cpjPeriodoInizio').value, document.getElementById('cpjPeriodoFine').value);
+    if(!d){
+      const f = document.getElementById('cpjPeriodoFine').value, i = document.getElementById('cpjPeriodoInizio').value;
+      box.textContent = (i && f) ? 'La data di fine deve essere successiva a quella di inizio.' : '';
+      return;
+    }
+    box.textContent = `Durata: ${d.mesi} ${d.mesi===1?'mese':'mesi'} e ${d.giorni} ${d.giorni===1?'giorno':'giorni'} (${d.totGiorni} giorni in totale)`;
+  }
+  function estimly3CpjReadExtra(){
+    const num = id => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) && v>=0 ? v : null; };
+    const rilievo = num('cpjOreRilievo'), progettazione = num('cpjOreProgettazione'), cantiere = num('cpjOreCantiere');
+    const oreFase = (rilievo!=null || progettazione!=null || cantiere!=null)
+      ? { rilievo, progettazione, cantiere } : null;
+    const revisioni = num('cpjRevisioni');
+    const note = document.getElementById('cpjNote').value.trim();
+    return { oreFase, revisioni, note: note || null };
   }
 
   function estimly3CpjReadOre(){
@@ -9813,7 +9862,12 @@ if('serviceWorker' in navigator){
     if(!q) return;
     const ore = estimly3CpjReadOre();
     if(ore.orePrecise==null && ore.oreMin==null){ alert('Indica una fascia o il numero di ore.'); return; }
-    const durataMesi = estimly3MonthDiff(document.getElementById('cpjPeriodoInizio').value, document.getElementById('cpjPeriodoFine').value);
+    const dataInizio = document.getElementById('cpjPeriodoInizio').value;
+    const dataFine = document.getElementById('cpjPeriodoFine').value;
+    if(dataInizio && dataFine && !estimly3DurataDate(dataInizio, dataFine)){ alert('La data di fine deve essere successiva a quella di inizio.'); return; }
+    const durata = estimly3DurataDate(dataInizio, dataFine);
+    const durataMesi = durata ? durata.mesi : null;
+    const extra = estimly3CpjReadExtra();
     const key = (typeof getLicenseKey === 'function') ? getLicenseKey() : null;
     const btn = document.getElementById('closeProjectModalSave');
     if(btn){ btn.disabled = true; btn.textContent = 'Salvataggio…'; }
@@ -9824,7 +9878,14 @@ if('serviceWorker' in navigator){
         oreRealiMin: ore.oreMin,
         oreRealiMax: ore.oreMax,
         oreRealiPrecise: ore.orePrecise,
-        durataRealeMesi: durataMesi
+        durataRealeMesi: durata ? durata.mesi : null,
+        durataRealeGiorni: durata ? durata.totGiorni : null,
+        durataRealeGiorniResidui: durata ? durata.giorni : null,
+        dataInizioReale: dataInizio || null,
+        dataFineReale: dataFine || null,
+        oreFase: extra.oreFase,
+        revisioni: extra.revisioni,
+        note: extra.note
       });
       q.client = newClient;
       q.concluso = true;
@@ -9860,6 +9921,12 @@ if('serviceWorker' in navigator){
 
   // ---------- Dashboard statistiche ----------
 
+  function estimly3FormatDurata(giorniTot){
+    // Media su mesi di 30,44 giorni: è un'approssimazione, per i singoli progetti si usa il calendario.
+    const g = Math.round(giorniTot);
+    const mesi = Math.floor(g / 30.44), giorni = Math.round(g - mesi * 30.44);
+    return `${mesi} ${mesi===1?'mese':'mesi'} e ${giorni} ${giorni===1?'giorno':'giorni'}`;
+  }
   function estimly3ComputeMode(arr){
     const counts = new Map();
     arr.forEach(v=>{ if(!v) return; counts.set(v, (counts.get(v)||0)+1); });
@@ -9893,13 +9960,51 @@ if('serviceWorker' in navigator){
       if(c && Array.isArray(c.servizi)) serviziFlat.push(...c.servizi);
     });
     const avg = arr => arr.length ? arr.reduce((s,n)=>s+n,0)/arr.length : null;
+    // Durate reali (giorni), ore per fase, revisioni e confronto con la stima per ogni progetto
+    const giorniReali = conclusi.map(q=>q.client.durataRealeGiorni).filter(n=>Number.isFinite(n) && n>0);
+    const fasi = { rilievo:[], progettazione:[], cantiere:[] };
+    const revisioni = [];
+    const esiti = { in: 0, sopra: 0, sotto: 0 };
+    const righe = [];
+    conclusi.forEach(q=>{
+      const c2 = q.client;
+      if(c2.oreFase){ Object.keys(fasi).forEach(k=>{ if(Number.isFinite(c2.oreFase[k])) fasi[k].push(c2.oreFase[k]); }); }
+      if(Number.isFinite(c2.revisioni)) revisioni.push(c2.revisioni);
+      const reale2 = c2.oreRealiPrecise != null ? c2.oreRealiPrecise
+        : (c2.oreRealiMin!=null && c2.oreRealiMax!=null ? (c2.oreRealiMin+c2.oreRealiMax)/2 : null);
+      const st = c2.stima;
+      let esito = '—';
+      if(st && st.oreMin!=null && reale2!=null){
+        if(reale2 < st.oreMin){ esito = 'sotto la stima'; esiti.sotto++; }
+        else if(reale2 > st.oreMax){ esito = 'sopra la stima'; esiti.sopra++; }
+        else { esito = 'in linea'; esiti.in++; }
+      }
+      righe.push({
+        nome: c2.progetto || c2.cliente || c2.numero || 'Progetto',
+        stima: st && st.oreMin!=null ? `${st.oreMin}–${st.oreMax} h` : '—',
+        reale: reale2!=null ? `${Math.round(reale2)} h` : '—',
+        durata: Number.isFinite(c2.durataRealeMesi) && Number.isFinite(c2.durataRealeGiorniResidui) ? `${c2.durataRealeMesi} ${c2.durataRealeMesi===1?'mese':'mesi'} e ${c2.durataRealeGiorniResidui} ${c2.durataRealeGiorniResidui===1?'giorno':'giorni'}` : (Number.isFinite(c2.durataRealeGiorni) ? estimly3FormatDurata(c2.durataRealeGiorni) : '—'),
+        esito
+      });
+    });
+    const durataMediaGiorni = avg(giorniReali);
     const oreMq = avg(ratios);
     const scostamentoMedio = avg(scostamenti);
     const tipoFreq = estimly3ComputeMode(tipi);
     const servizioFreq = estimly3ComputeMode(serviziFlat);
 
+    const fmtAvgFase = arr => { const a = avg(arr); return a!=null ? Math.round(a)+' h' : '—'; };
+    const tabella = righe.map(r=>`<tr><td style="padding:6px 8px 6px 0;">${escapeHtml(r.nome)}</td><td style="padding:6px 8px;">${r.stima}</td><td style="padding:6px 8px;">${r.reale}</td><td style="padding:6px 8px;">${r.durata}</td><td style="padding:6px 0 6px 8px;">${r.esito}</td></tr>`).join('');
     box.innerHTML = `
       <div class="estimly3-stat-row"><span class="k">Progetti conclusi tracciati</span><span class="v">${conclusi.length}</span></div>
+      <div class="estimly3-stat-row"><span class="k">Rispetto alla stima: in linea / sopra / sotto</span><span class="v">${esiti.in} / ${esiti.sopra} / ${esiti.sotto}</span></div>
+      <div class="estimly3-stat-row"><span class="k">Durata media reale</span><span class="v">${durataMediaGiorni!=null ? estimly3FormatDurata(durataMediaGiorni) : '—'}</span></div>
+      <div class="estimly3-stat-row"><span class="k">Ore medie per fase (rilievo / progettazione / cantiere)</span><span class="v">${fmtAvgFase(fasi.rilievo)} / ${fmtAvgFase(fasi.progettazione)} / ${fmtAvgFase(fasi.cantiere)}</span></div>
+      <div class="estimly3-stat-row"><span class="k">Revisioni medie</span><span class="v">${avg(revisioni)!=null ? avg(revisioni).toFixed(1) : '—'}</span></div>
+      <table style="width:100%; border-collapse:collapse; font-size:12.5px; margin-top:12px;">
+        <thead><tr style="text-align:left; color:var(--ink-soft);"><th style="padding:6px 8px 6px 0;">Progetto</th><th style="padding:6px 8px;">Stima</th><th style="padding:6px 8px;">Reale</th><th style="padding:6px 8px;">Durata</th><th style="padding:6px 0 6px 8px;">Esito</th></tr></thead>
+        <tbody>${tabella}</tbody>
+      </table>
       <div class="estimly3-stat-row"><span class="k">Ore medie per m²</span><span class="v">${oreMq!=null ? oreMq.toFixed(1)+' h/m²' : '—'}</span></div>
       <div class="estimly3-stat-row"><span class="k">Scostamento medio preventivo → reale</span><span class="v">${scostamentoMedio!=null ? (scostamentoMedio>=0?'+':'')+Math.round(scostamentoMedio)+'%' : '—'}</span></div>
       <div class="estimly3-stat-row"><span class="k">Tipo progetto più frequente</span><span class="v">${tipoFreq || '—'}</span></div>
@@ -10375,6 +10480,8 @@ if('serviceWorker' in navigator){
     if(cpjPi) cpjPi.addEventListener('input', estimly3UpdateCompareBox);
     const cpjPf = document.getElementById('cpjPeriodoFine');
     if(cpjPf) cpjPf.addEventListener('input', estimly3UpdateCompareBox);
+    if(cpjPi) cpjPi.addEventListener('input', estimly3UpdateDurataTxt);
+    if(cpjPf) cpjPf.addEventListener('input', estimly3UpdateDurataTxt);
     document.querySelectorAll('#cpjOreChips .chip').forEach(chip=>chip.addEventListener('click', estimly3UpdateCompareBox));
 
     const stripeConnectBtn = document.getElementById('stripeConnectBtn');
