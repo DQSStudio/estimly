@@ -186,6 +186,11 @@ async function contribute(anonKey, body) {
     ore_precise: Number.isFinite(Number(body.orePrecise)) ? Number(body.orePrecise) : null,
     durata_mesi_min: Number.isFinite(Number(body.durataMesiMin)) ? Number(body.durataMesiMin) : null,
     durata_mesi_max: Number.isFinite(Number(body.durataMesiMax)) ? Number(body.durataMesiMax) : null,
+    durata_giorni: Number.isFinite(Number(body.durataGiorni)) ? Number(body.durataGiorni) : null,
+    ore_rilievo: Number.isFinite(Number(body.oreRilievo)) ? Number(body.oreRilievo) : null,
+    ore_progettazione: Number.isFinite(Number(body.oreProgettazione)) ? Number(body.oreProgettazione) : null,
+    ore_cantiere: Number.isFinite(Number(body.oreCantiere)) ? Number(body.oreCantiere) : null,
+    revisioni: Number.isFinite(Number(body.revisioni)) ? Math.round(Number(body.revisioni)) : null,
     affidabilita_dato: body.orePrecise ? 'esatto' : 'fascia',
     fonte: body.fonte === 'storico' ? 'storico' : 'nuovo'
   };

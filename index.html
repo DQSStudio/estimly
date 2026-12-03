@@ -9905,7 +9905,12 @@ if('serviceWorker' in navigator){
             key, mode:'contribute', tipoProgetto:c.tipoProgetto, intervento:c.intervento, superficie:c.superficie,
             servizi:c.servizi, complessita:c.complessita, zona:null,
             oreMin: ore.oreMin, oreMax: ore.oreMax, orePrecise: ore.orePrecise,
-            durataMesiMin: durataMesi, durataMesiMax: durataMesi, fonte:'nuovo'
+            durataMesiMin: durataMesi, durataMesiMax: durataMesi, fonte:'nuovo',
+            durataGiorni: durata ? durata.totGiorni : null,
+            oreRilievo: extra.oreFase ? extra.oreFase.rilievo : null,
+            oreProgettazione: extra.oreFase ? extra.oreFase.progettazione : null,
+            oreCantiere: extra.oreFase ? extra.oreFase.cantiere : null,
+            revisioni: extra.revisioni
           })
         });
       }
