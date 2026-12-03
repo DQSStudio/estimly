@@ -8762,18 +8762,44 @@ function pdfxImageData(im, src){
   const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0,0,c.width,c.height); cx.drawImage(im,0,0);
   return { data: c.toDataURL('image/jpeg',0.92), fmt: 'JPEG' };
 }
-// Aggiunge in coda al PDF del preventivo gli allegati PDF salvati nel preventivo (unione sul server).
+// pdf-lib dal CDN con versione fissa: si carica solo la prima volta che serve.
+let pdfLibPromise = null;
+function loadPdfLib(){
+  if(window.PDFLib) return Promise.resolve(window.PDFLib);
+  if(!pdfLibPromise){
+    pdfLibPromise = new Promise((resolve, reject)=>{
+      const sc = document.createElement('script');
+      sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+      sc.onload = ()=> window.PDFLib ? resolve(window.PDFLib) : reject(new Error('pdf-lib non disponibile'));
+      sc.onerror = ()=>{ pdfLibPromise = null; reject(new Error('pdf-lib non caricato')); };
+      document.head.appendChild(sc);
+    });
+  }
+  return pdfLibPromise;
+}
+// Aggiunge in coda al PDF del preventivo gli allegati PDF salvati nel preventivo.
+// L'unione avviene nel browser: il documento base non viaggia verso il server (limite di richiesta).
 async function withQuoteAttachments(res, quoteId){
   const entry = quoteId ? savedQuotes.find(x=>x.id===quoteId) : null;
-  if(!res || !entry || !Array.isArray(entry.client && entry.client.allegatiPdf) || !entry.client.allegatiPdf.length) return res;
-  const buf = new Uint8Array(await res.blob.arrayBuffer());
-  let bin = ''; for(let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
-  const mr = await fetch('/.netlify/functions/public-quote', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ mode:'merge-attachments', key: getLicenseKey(), quoteId, pdfBase64: btoa(bin) })
-  });
-  if(!mr.ok) throw new Error('merge_attachments');
-  return { ...res, blob: new Blob([await mr.arrayBuffer()], { type:'application/pdf' }) };
+  const list = entry && entry.client && Array.isArray(entry.client.allegatiPdf) ? entry.client.allegatiPdf : [];
+  if(!res || !list.length) return res;
+  const { PDFDocument } = await loadPdfLib();
+  const parts = [await res.blob.arrayBuffer()];
+  for(const a of list){
+    const r = await fetch('/.netlify/functions/public-quote', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ mode:'get-attachment', key: getLicenseKey(), quoteId, attId: a.id })
+    });
+    if(!r.ok) throw new Error('allegato non scaricato: ' + a.nome);
+    parts.push(await r.arrayBuffer());
+  }
+  const out = await PDFDocument.create();
+  for(const bytes of parts){
+    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const pages = await out.copyPages(src, src.getPageIndices());
+    pages.forEach(pg => out.addPage(pg));
+  }
+  return { ...res, blob: new Blob([await out.save()], { type:'application/pdf' }) };
 }
 async function generateStudioPdf(opts){
   opts = opts || {};
