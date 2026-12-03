@@ -4354,7 +4354,7 @@ async function downloadQuotePdfById(id, btn){
   const prevEditing = editingQuoteId, prevLead = pendingQuoteLeadId;
   try{
     loadQuoteById(id, { silent:true });
-    const res = await generateStudioPdf();
+    const res = await withQuoteAttachments(await generateStudioPdf(), id);
     showPdfReadyDialog(res);
   }catch(err){
     console.error('Errore generazione PDF del preventivo salvato', err);
@@ -8762,6 +8762,19 @@ function pdfxImageData(im, src){
   const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0,0,c.width,c.height); cx.drawImage(im,0,0);
   return { data: c.toDataURL('image/jpeg',0.92), fmt: 'JPEG' };
 }
+// Aggiunge in coda al PDF del preventivo gli allegati PDF salvati nel preventivo (unione sul server).
+async function withQuoteAttachments(res, quoteId){
+  const entry = quoteId ? savedQuotes.find(x=>x.id===quoteId) : null;
+  if(!res || !entry || !Array.isArray(entry.client && entry.client.allegatiPdf) || !entry.client.allegatiPdf.length) return res;
+  const buf = new Uint8Array(await res.blob.arrayBuffer());
+  let bin = ''; for(let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+  const mr = await fetch('/.netlify/functions/public-quote', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ mode:'merge-attachments', key: getLicenseKey(), quoteId, pdfBase64: btoa(bin) })
+  });
+  if(!mr.ok) throw new Error('merge_attachments');
+  return { ...res, blob: new Blob([await mr.arrayBuffer()], { type:'application/pdf' }) };
+}
 async function generateStudioPdf(opts){
   opts = opts || {};
   if(!window.jspdf || !window.jspdf.jsPDF || typeof window.html2canvas !== 'function') throw new Error('librerie PDF mancanti');
@@ -8911,17 +8924,7 @@ document.getElementById('pdfDownloadBtn').addEventListener('click', async ()=>{
   try{
     const res = await generateStudioPdf();
     // Il PDF scaricato dallo studio è preventivo + lettera di incarico + allegati PDF, in un unico file.
-    if(editingQuoteId && currentAllegatiPdf().length){
-      const buf = new Uint8Array(await res.blob.arrayBuffer());
-      let bin = ''; for(let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
-      const mr = await fetch('/.netlify/functions/public-quote', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ mode:'merge-attachments', key: getLicenseKey(), quoteId: editingQuoteId, pdfBase64: btoa(bin) })
-      });
-      if(!mr.ok) throw new Error('merge_attachments');
-      res.blob = new Blob([await mr.arrayBuffer()], { type:'application/pdf' });
-    }
-    showPdfReadyDialog(res);
+    showPdfReadyDialog(await withQuoteAttachments(res, editingQuoteId));
   }catch(err){
     console.error('Errore generazione PDF', err);
     alert('Non sono riuscito a creare il PDF. Riprova; se continua, usa "Stampa / Salva PDF".');

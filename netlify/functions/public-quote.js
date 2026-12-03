@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { authorize } from './lib/auth.js';
 import { getStore } from '@netlify/blobs';
 import { syncQuoteToDesearqManager } from './desearq-sync.js';
@@ -59,7 +60,7 @@ function canonicalQuoteContent(quote){
   // Aggiunti solo se presenti, così le impronte dei preventivi senza allegati restano identiche a prima.
   if(att.pagineExtra.length) extra.pagineExtra = att.pagineExtra;
   if(att.contratto) extra.contratto = att.contratto;
-  const allegati = listOf(quote.client).map(a => ({ id: a.id, nome: a.nome, size: a.size }));
+  const allegati = listOf(quote.client).map(a => ({ id: a.id, nome: a.nome, size: a.size, sha256: a.sha256 || null }));
   if(allegati.length) extra.allegatiPdf = allegati;
   return JSON.stringify({
     ...extra,
@@ -139,7 +140,7 @@ function sanitizeQuote(q){
     aliquotaCustom: q.client?.aliquotaCustom || 22,
     hidePrices: !!q.client?.hidePrices,
     ...cleanAttachments(q.client),
-    allegatiPdf: listOf(q.client).map(a => ({ id: a.id, nome: a.nome, size: a.size })),
+    allegatiPdf: listOf(q.client).map(a => ({ id: a.id, nome: a.nome, size: a.size, sha256: a.sha256 || null })),
     concluso: !!q.concluso,
     firma: q.client?.firma ? {
       firmato: true,
@@ -488,7 +489,7 @@ async function uploadAttachment(licenses, dataStore, body){
   const id = randomToken().slice(0, 24);
   await getAttachmentsStore().set(attachmentKey(body.key, quoteId, id), bytes, { metadata: { contentType: 'application/pdf' } });
 
-  const nuovo = { id, nome, size: bytes.length };
+  const nuovo = { id, nome, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   quote.client = { ...quote.client, allegatiPdf: [...list, nuovo] };
   savedQuotes[idx] = quote;
   await saveStudioRecord(dataStore, body.key, { ...record, savedQuotes });
