@@ -3902,7 +3902,7 @@ function renderQuoteScheda(){
       ${live ? btn('data-client-link', 'Link cliente') : ''}
       ${live ? btn('data-payments', '💳 Pagamenti') : ''}
       ${live && firmato ? btn('data-download-signed', 'Documento firmato') : ''}
-      ${live ? (q.concluso ? '<span style="font-size:11px; font-weight:700; color:#0F8A5F; background:#E7F6EF; padding:8px 12px; border-radius:6px;">✓ Concluso</span>' : btn('data-close-quote', 'Concludi progetto')) : ''}
+      ${live ? (q.concluso ? '<span style="font-size:11px; font-weight:700; color:#0F8A5F; background:#E7F6EF; padding:8px 12px; border-radius:6px;">✓ Concluso</span>' + btn('data-close-quote', 'Modifica dati reali') : btn('data-close-quote', 'Concludi progetto')) : ''}
       ${btn('data-toggle-valido', isValido ? '✔ Valido nel totale' : 'Includi nel totale')}
       ${btn('data-delete-quote', 'Elimina', 'color:var(--danger); margin-left:auto;')}
     </div>
@@ -4038,7 +4038,7 @@ function savedQuoteRowHtml(q){
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) ? `<button data-payments="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Crea e monitora le richieste di pagamento (acconto, saldo a rate, ecc.)">Pagamenti</button>` : ''}
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled && q.client && q.client.firma && q.client.firma.firmato) ? `<button data-download-signed="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Scarica il documento di accettazione firmato dal cliente, con firma, data/ora, IP e impronta del documento come prova">Documento firmato</button>` : ''}
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) ? (q.concluso
-          ? '<span style="font-size:10.5px; font-weight:700; color:#0F8A5F; background:#E7F6EF; padding:6px 10px; border-radius:6px;">✓ Concluso</span>'
+          ? `<span style="font-size:10.5px; font-weight:700; color:#0F8A5F; background:#E7F6EF; padding:6px 10px; border-radius:6px;">✓ Concluso</span><button data-close-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Completa o correggi ore, date e altri dati reali">Modifica dati reali</button>`
           : `<button data-close-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Registra ore/durata reali e confronta con la stima">Concludi progetto</button>`) : ''}
         <button data-pdf-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Scarica il preventivo in PDF senza aprirlo in modifica">Scarica PDF</button>
         <button data-open-quote="${q.id}" class="btn-cancel" style="padding:6px 10px;">Apri</button>
@@ -9759,6 +9759,19 @@ if('serviceWorker' in navigator){
     const pf = document.getElementById('cpjPeriodoFine'); if(pf) pf.value='';
     ['cpjOreRilievo','cpjOreProgettazione','cpjOreCantiere','cpjRevisioni'].forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
     const nt = document.getElementById('cpjNote'); if(nt) nt.value='';
+    if(q.concluso && q.client){
+      const cl = q.client;
+      if(cl.oreRealiPrecise != null && orePrec) orePrec.value = cl.oreRealiPrecise;
+      if(cl.dataInizioReale && pi) pi.value = cl.dataInizioReale;
+      if(cl.dataFineReale && pf) pf.value = cl.dataFineReale;
+      if(cl.oreFase){
+        const setv = (id,v)=>{ const el=document.getElementById(id); if(el && v!=null) el.value=v; };
+        setv('cpjOreRilievo', cl.oreFase.rilievo); setv('cpjOreProgettazione', cl.oreFase.progettazione); setv('cpjOreCantiere', cl.oreFase.cantiere);
+      }
+      if(cl.revisioni != null){ const el=document.getElementById('cpjRevisioni'); if(el) el.value=cl.revisioni; }
+      if(cl.note && nt) nt.value = cl.note;
+      if(summaryBox) summaryBox.innerHTML += '<br><span style="color:#0F8A5F;">Dati reali già registrati: puoi correggerli e salvare di nuovo.</span>';
+    }
     estimly3UpdateDurataTxt();
     const compareBox = document.getElementById('cpjCompareBox');
     if(compareBox){ compareBox.style.display='none'; compareBox.innerHTML=''; }
@@ -9868,6 +9881,7 @@ if('serviceWorker' in navigator){
     const durata = estimly3DurataDate(dataInizio, dataFine);
     const durataMesi = durata ? durata.mesi : null;
     const extra = estimly3CpjReadExtra();
+    const wasConcluso = !!q.concluso;
     const key = (typeof getLicenseKey === 'function') ? getLicenseKey() : null;
     const btn = document.getElementById('closeProjectModalSave');
     if(btn){ btn.disabled = true; btn.textContent = 'Salvataggio…'; }
@@ -9898,7 +9912,7 @@ if('serviceWorker' in navigator){
         });
       }
       const c = newClient.caratteristiche;
-      if(key && c && c.tipoProgetto && c.intervento){
+      if(key && c && c.tipoProgetto && c.intervento && !wasConcluso){
         await fetch('/.netlify/functions/estimly-benchmarks', {
           method:'POST', headers:{'Content-Type':'application/json'},
           body: JSON.stringify({
