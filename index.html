@@ -3899,6 +3899,7 @@ function renderQuoteScheda(){
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 6px;">
       ${btn('data-edit-quote', '✏️ Modifica', 'background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700;')}
       ${btn('data-pdf-quote', '⬇️ Scarica PDF')}
+      ${live ? btn('data-send-email', '📧 Invia via email', 'background:var(--ink); color:#fff; border-color:var(--ink);') : ''}
       ${live ? btn('data-client-link', 'Link cliente') : ''}
       ${live ? btn('data-payments', '💳 Pagamenti') : ''}
       ${live && firmato ? btn('data-download-signed', 'Documento firmato') : ''}
@@ -4034,6 +4035,7 @@ function savedQuoteRowHtml(q){
       <div style="display:flex; gap:6px; flex-shrink:0;">
         <button data-toggle-valido="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="${isValido ? 'Escludi questa versione dal totale preventivi in essere (es. superata da una più recente)' : 'Includi di nuovo questa versione nel totale preventivi in essere'}">${isValido ? '✔ Valido' : 'Includi nel totale'}</button>
         <button data-toggle-vinto="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="${q.vinto ? 'Segna come non vinto' : 'Segna come vinto'}">${q.vinto ? '🏆 Vinto' : 'Segna vinto'}</button>
+        ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) ? `<button data-send-email="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Invia il preventivo al cliente con il link per firmarlo online">Invia via email</button>` : ''}
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) ? `<button data-client-link="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Genera/copia il link che il cliente apre per vedere il preventivo e firmare">Link cliente</button>` : ''}
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled) ? `<button data-payments="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Crea e monitora le richieste di pagamento (acconto, saldo a rate, ecc.)">Pagamenti</button>` : ''}
         ${(FOLLOWUP_FEATURE_LIVE && followupFeatureEnabled && q.client && q.client.firma && q.client.firma.firmato) ? `<button data-download-signed="${q.id}" class="btn-cancel" style="padding:6px 10px;" title="Scarica il documento di accettazione firmato dal cliente, con firma, data/ora, IP e impronta del documento come prova">Documento firmato</button>` : ''}
@@ -4136,7 +4138,83 @@ function renderSavedQuotesListCore(){
   }
 }
 
+// Invio di un preventivo salvato dalla sua scheda: chiede email e promemoria, poi usa lo stesso
+// invio dell'editor senza aprire "Modifica" (l'editor viene ripristinato com'era dopo l'invio).
+function askSendQuoteOptions(q){
+  return new Promise(resolve=>{
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(43,35,33,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;';
+    const email = (q.client && q.client.clienteEmail) || '';
+    const defaults = [3,7,14];
+    ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.25);">
+      <div style="font-size:16px;font-weight:600;margin-bottom:4px;">Invia preventivo ${escapeHtml((q.client&&q.client.numero)||'')}</div>
+      <div style="font-size:12px;color:#8B8178;margin-bottom:14px;">Il cliente riceve il link per leggere e firmare online: preventivo, lettera di incarico e allegati.</div>
+      <label style="font-size:12px;display:block;margin-bottom:12px;">Email del cliente<input id="sqEmail" type="email" value="${escapeHtml(email)}" style="width:100%;margin-top:4px;padding:8px;border:1px solid #ddd;border-radius:8px;box-sizing:border-box;"></label>
+      <div style="font-size:12px;color:#8B8178;margin-bottom:6px;">Promemoria automatici (giorni dopo l'invio):</div>
+      ${defaults.map((d,k)=>`<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:6px;"><input type="checkbox" id="sqOn${k+1}" checked> dopo <input type="number" id="sqDays${k+1}" value="${d}" min="1" max="120" style="width:60px;padding:4px 6px;"> giorni</div>`).join('')}
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;"><button type="button" id="sqCancel" class="btn-cancel" style="padding:8px 14px;">Annulla</button><button type="button" id="sqOk" class="btn-save" style="padding:8px 16px;">📧 Invia</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const close = (val)=>{ ov.remove(); resolve(val); };
+    ov.querySelector('#sqCancel').onclick = ()=>close(null);
+    ov.querySelector('#sqOk').onclick = ()=>{
+      const em = ov.querySelector('#sqEmail').value.trim();
+      if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ alert("Inserisci un'email valida."); return; }
+      const steps = [1,2,3].map(k=>({ on: ov.querySelector('#sqOn'+k).checked, days: parseInt(ov.querySelector('#sqDays'+k).value,10) || 0 }));
+      close({ email: em, steps });
+    };
+  });
+}
+async function sendSavedQuoteEmail(id, btn){
+  if(quotePdfBusy) return;
+  const q = savedQuotes.find(x=>x.id===id);
+  if(!q) return;
+  if(!studioSettings.resendApiKey || !studioSettings.resendFromEmail){
+    alert('Prima collega un account Resend in Impostazioni Studio → Follow-up automatico.');
+    return;
+  }
+  const opts = await askSendQuoteOptions(q);
+  if(!opts) return;
+  quotePdfBusy = true;
+  const label = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = 'Invio…'; }
+  const st = captureEditorState();
+  const snap = {
+    id: '__snap__',
+    cart: JSON.parse(JSON.stringify(st.cart || [])),
+    idCounter: st.idCounter,
+    client: Object.assign({}, st.client, {
+      caratteristiche: (typeof estimly3GetCaratteristiche === 'function') ? estimly3GetCaratteristiche() : null,
+      stima: (typeof estimly3State !== 'undefined' && estimly3State) ? estimly3State.stima : null
+    })
+  };
+  const prevEditing = editingQuoteId, prevLead = pendingQuoteLeadId;
+  try{
+    loadQuoteById(id, { silent:true });
+    document.getElementById('fClienteEmail').value = opts.email;
+    opts.steps.forEach((st2, k)=>{
+      document.getElementById('fuStep'+(k+1)+'On').checked = st2.on;
+      document.getElementById('fuStep'+(k+1)+'Days').value = st2.days || 3;
+    });
+    await runSendQuoteEmail({ confirmed:true });
+  }catch(err){
+    console.error('Invio del preventivo salvato non riuscito', err);
+    alert('Invio non riuscito. Riprova; se continua, apri il preventivo con "Modifica" e invialo da lì.');
+  }finally{
+    savedQuotes.push(snap);
+    try{ loadQuoteById('__snap__', { silent:true }); }catch(e){ console.error('Ripristino editor', e); }
+    savedQuotes = savedQuotes.filter(x=>x.id !== '__snap__');
+    editingQuoteId = prevEditing; pendingQuoteLeadId = prevLead;
+    updateEditingQuoteBar();
+    renderSavedQuotesList();
+    quotePdfBusy = false;
+    if(btn){ btn.disabled = false; btn.textContent = label; }
+  }
+}
+
 function handleSavedQuotesListClick(e){
+  const sendMailBtn = e.target.closest ? e.target.closest('[data-send-email]') : null;
+  if(sendMailBtn){ e.stopPropagation(); sendSavedQuoteEmail(sendMailBtn.getAttribute('data-send-email'), sendMailBtn); return; }
   const openId = e.target.getAttribute('data-open-quote');
   const delId = e.target.getAttribute('data-delete-quote');
   const vintoId = e.target.getAttribute('data-toggle-vinto');
@@ -5616,7 +5694,8 @@ document.getElementById('editorPaymentsBtn').addEventListener('click', async ()=
   finally{ btn.disabled = false; btn.textContent = label; }
 });
 
-document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=>{
+async function runSendQuoteEmail(opts){
+  opts = opts || {};
   const numero = document.getElementById('fNumero').value.trim();
   const cliente = document.getElementById('fCliente').value.trim();
   const clienteEmail = document.getElementById('fClienteEmail').value.trim();
@@ -5633,7 +5712,7 @@ document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=
   if((studioSettings.contractTemplates||[]).length && !buildContractSnapshot()){
     if(!confirm('Per questo preventivo NON hai scelto nessun contratto (menu "Contratto da generare insieme al preventivo", in fondo al riepilogo): il cliente riceverà solo il preventivo, senza lettera di incarico e con una sola firma.\n\nInviare comunque?')) return;
   }
-  if(!confirm(`Inviare il preventivo n. ${numero} a ${clienteEmail}?`)) return;
+  if(!opts.confirmed && !confirm(`Inviare il preventivo n. ${numero} a ${clienteEmail}?`)) return;
   const key = getLicenseKey();
   const totaleEl = document.querySelector('.total-row.grand .val');
   const totale = totaleEl ? totaleEl.textContent.trim() : '';
@@ -5713,7 +5792,8 @@ document.getElementById('sendQuoteEmailBtn').addEventListener('click', async ()=
     btn.disabled = false;
     btn.textContent = originalLabel;
   }
-});
+}
+document.getElementById('sendQuoteEmailBtn').addEventListener('click', ()=>runSendQuoteEmail());
 
 document.getElementById('activateFollowupBtn').addEventListener('click', async ()=>{
   const numero = document.getElementById('fNumero').value.trim();
